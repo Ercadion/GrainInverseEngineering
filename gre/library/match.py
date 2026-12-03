@@ -186,6 +186,8 @@ def _cf(motor, p_mpa, eps_ratio):
 
 
 def _eps_opt(motor, p_mean):
+    if getattr(motor, "expansion_ratio", None) is not None:
+        return float(motor.expansion_ratio)                 # 하드웨어 고정 팽창비
     return (optimum_area_ratio(float(p_mean), motor.p_ambient, motor.gamma)
             if p_mean > motor.p_ambient else 1.0)
 

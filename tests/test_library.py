@@ -181,3 +181,18 @@ def test_far_warning_names_the_manufacturing_limit(roundtrip_target):
     assert res["far"]
     assert res["best_gap_any_pp"] <= 10.0
     assert "장약 질량" in res["far_reason"]
+
+
+def test_rate_scale_and_fixed_expansion():
+    """연소속도 배율 k 는 r 전체를 k 배, 고정 팽창비는 정방향·준정상 모두에 쓰인다."""
+    from gre.library.match import _eps_opt, _rate
+    m1 = DiffMotor(d_outer=40.0, n_grid=61, n_w=80)
+    mk = DiffMotor(d_outer=40.0, n_grid=61, n_w=80, rate_scale=0.7, expansion_ratio=8.0)
+    p = np.array([0.5, 1.2, 2.0, 5.0, 8.0])
+    assert np.allclose(_rate(mk, p), 0.7 * _rate(m1, p), rtol=1e-12)
+    assert torch.allclose(mk.br.rate(torch.tensor(p)), 0.7 * m1.br.rate(torch.tensor(p)))
+    assert _eps_opt(mk, 2.0) == 8.0 and _eps_opt(m1, 2.0) != 8.0
+    with torch.no_grad():
+        *_, d = mk.simulate(torch.tensor(7.75), torch.zeros(1), torch.zeros(1), [60.0],
+                            torch.tensor(86.4))
+    assert d["expansion_ratio"] == 8.0

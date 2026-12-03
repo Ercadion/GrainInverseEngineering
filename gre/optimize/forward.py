@@ -25,6 +25,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from typing import Optional
+
 import numpy as np
 import torch
 
@@ -156,6 +158,12 @@ class DiffMotor:
     #: Summerfield 기준. 근거와 양 끝 검증은 `nozzle.PE_PA_SEPARATION_DEFAULT`.
     separation_frac: float = PE_PA_SEPARATION_DEFAULT
     ends_burn: bool = True
+    #: **연소속도 배율 k** — r(P) = k·r_표(P). 실측 연소속도가 표(Nakka)보다
+    #: 느린 경우(밀도비·불순물·첨가제)를 한 숫자로 보정한다. 1 = 표 그대로.
+    rate_scale: float = 1.0
+    #: 하드웨어 노즐의 **고정 팽창비** Ae/At. None 이면 작동 구간 평균압의
+    #: 최적값을 쓴다(설계 규약 §4.4). 실측과 비교할 때는 실제 값을 준다.
+    expansion_ratio: Optional[float] = None
     h_max: float = 5e-3                 # [s] 적분 스텝 상한
     dtype: torch.dtype = DTYPE
     device: str = "cpu"
@@ -180,6 +188,11 @@ class DiffMotor:
                                 n_samples=self.n_samples, dtype=self.dtype,
                                 device=self.device)
         self.br = TorchBurnRate(self.propellant, dtype=self.dtype, device=self.device)
+        if not self.rate_scale > 0.0:
+            raise ValueError(f"rate_scale 는 양수여야 한다 (받은 값 {self.rate_scale})")
+        if self.rate_scale != 1.0:
+            # 모든 구간의 ln a 에 ln k 를 더한다 — 섞음 함수가 선형이라 r 전체가 k 배
+            self.br.ln_a = self.br.ln_a + float(np.log(self.rate_scale))
         self.rt = rt_from_cstar(self.c_star, self.gamma)      # §6.5 규약: 공표 c*
         self.c_star_actual = self.c_star * self.c_star_eff
         self.rho_p = self.density * 1000.0                    # [kg/m³]
@@ -295,6 +308,8 @@ class DiffMotor:
                             dtype=self.dtype, device=self.device)
 
         # ── 팽창비: 작동 구간(최대압 10 % 교차) 시간 평균 압력의 최적값 (§4.4) ──
+        if expansion_ratio is None:
+            expansion_ratio = self.expansion_ratio
         if expansion_ratio is None:
             with torch.no_grad():
                 band = p >= 0.1 * p.max()
