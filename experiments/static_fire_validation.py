@@ -350,7 +350,8 @@ def inverse_measured(name, arm, iters, tol_x):
           f" gap={judged['gap']:.2f} err={ {q: round(v, 1) for q, v in judged['err'].items() if v is not None} }"
           f" | BATES gap={bates_ref['gap']:.2f}", flush=True)
     os.makedirs(OUT, exist_ok=True)
-    json.dump(out, open(os.path.join(OUT, f"measured_{name}_{arm}.json"), "w"), indent=1,
+    tag = "" if abs(tol_x - 0.10) < 1e-9 else f"_tol{round(tol_x * 100)}"
+    json.dump(out, open(os.path.join(OUT, f"measured_{name}_{arm}{tag}.json"), "w"), indent=1,
               default=float)
     return out
 
