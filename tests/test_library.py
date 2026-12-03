@@ -196,3 +196,42 @@ def test_rate_scale_and_fixed_expansion():
         *_, d = mk.simulate(torch.tensor(7.75), torch.zeros(1), torch.zeros(1), [60.0],
                             torch.tensor(86.4))
     assert d["expansion_ratio"] == 8.0
+
+
+def _q1d_run(**kw):
+    m = DiffMotor(d_outer=40.0, n_grid=61, n_w=100, rate_scale=0.7, expansion_ratio=8.0,
+                  **kw)
+    with torch.no_grad():
+        t, p, f, d = m.simulate(torch.tensor(7.75), torch.zeros(1), torch.zeros(1),
+                                [60.0, 60.0], torch.tensor(86.4))
+    return t.numpy(), p.numpy(), f.numpy(), d
+
+
+def test_quasi_1d_reduces_to_0d_and_conserves_mass():
+    """점화 전파·침식연소를 끄면(극소값) 0-차원과 같고, 켜도 ∫P dt(= 질량·c*/A_t)는 보존."""
+    t0, p0, _, _ = _q1d_run()
+    t1, p1, _, _ = _q1d_run(ignition_time=1e-5)
+    assert abs(p1.max() / p0.max() - 1) < 2e-3
+    ip0 = np.trapezoid(p0, t0)
+    for kw in (dict(ignition_time=0.4), dict(erosive_alpha=3e-5),
+               dict(ignition_time=0.3, erosive_alpha=3e-5)):
+        t, p, _, _ = _q1d_run(**kw)
+        assert abs(np.trapezoid(p, t) / ip0 - 1) < 0.01, kw
+
+
+def test_quasi_1d_physics_direction():
+    """점화 전파는 초기 압력 상승을 늦추고, 침식연소는 초기 압력을 올린다."""
+    t0, p0, _, _ = _q1d_run()
+    ti, pi_, _, _ = _q1d_run(ignition_time=0.4)
+    te, pe, _, _ = _q1d_run(erosive_alpha=3e-5)
+    at = lambda t, p, x: np.interp(x, t, p)
+    assert at(ti, pi_, 0.15) < 0.9 * at(t0, p0, 0.15)
+    assert at(te, pe, 0.3) > 1.05 * at(t0, p0, 0.3)
+
+
+def test_quasi_1d_is_differentiable():
+    m = DiffMotor(d_outer=40.0, n_grid=61, n_w=100, ignition_time=0.2, erosive_alpha=2e-5)
+    r0 = torch.tensor(7.5, requires_grad=True)
+    _, p, _, _ = m.simulate(r0, torch.zeros(1), torch.zeros(1), [60.0], torch.tensor(86.4))
+    p.max().backward()
+    assert r0.grad is not None and torch.isfinite(r0.grad) and r0.grad.abs() > 0

@@ -164,6 +164,16 @@ class DiffMotor:
     #: 하드웨어 노즐의 **고정 팽창비** Ae/At. None 이면 작동 구간 평균압의
     #: 최적값을 쓴다(설계 규약 §4.4). 실측과 비교할 때는 실제 값을 준다.
     expansion_ratio: Optional[float] = None
+    # ── 준 1-차원 확장 (둘 다 0 이면 기존 0-차원 경로를 **그대로** 탄다) ──────
+    #: **점화 전파 시간** [s]. 헤드 끝 → 노즐 끝으로 불꽃이 번지는 데 걸리는 시간.
+    #: 축방향 스테이션 s 는 t_s = ignition_time · x_s / L_전체 에 매끄럽게 점화한다.
+    ignition_time: float = 0.0
+    #: **침식연소 계수 α** (Lenoir–Robillard, SI). r = r₀(P) + α G^0.8 D^-0.2
+    #: exp(−β ρ_p r₀ / G) [m/s]. G = 포트 질량유속 [kg/m²s], D = 포트 수력직경 [m].
+    erosive_alpha: float = 0.0
+    erosive_beta: float = 53.0
+    #: 축방향 스테이션 길이 [mm] — 세그먼트마다 ceil(L/이 값) 개.
+    station_mm: float = 20.0
     h_max: float = 5e-3                 # [s] 적분 스텝 상한
     dtype: torch.dtype = DTYPE
     device: str = "cpu"
@@ -239,6 +249,88 @@ class DiffMotor:
             vol = vol + alive * self.ds.volume(phi, w, float(lengths[i]), self.ends_burn)
         return w, ab, vol, phis
 
+    def segment_tables(self, phis, w, lengths):
+        """세그먼트별 A_b(w), V(w), 포트 면적 A_port(w) — (S, n_w) [mm², mm³, mm²]."""
+        ab, vol, ap = [], [], []
+        full = float(np.pi * self.ds.r_outer ** 2)
+        for i, phi in enumerate(phis):
+            wr = self.ds.web_max(phi)
+            wa = float(lengths[i]) / 2.0 if self.ends_burn else wr
+            alive = (w <= min(wr, wa)).to(self.dtype)
+            ab.append(alive * self.ds.burn_area(phi, w, float(lengths[i]),
+                                                self.ends_burn, w_max=wr))
+            vol.append(alive * self.ds.volume(phi, w, float(lengths[i]), self.ends_burn))
+            ap.append(full - alive * self.ds.area_end(phi, w))
+        return torch.stack(ab), torch.stack(vol), torch.stack(ap)
+
+    @property
+    def quasi_1d(self) -> bool:
+        return self.ignition_time > 0.0 or self.erosive_alpha > 0.0
+
+    def _station_rhs(self, phis, w_tab, lengths, at, v_chamber):
+        """준 1-차원 우변 — 상태 [t, w_1..w_N, ρ_gas]. 스테이션은 헤드 → 노즐 순."""
+        ab_s, vol_s, ap_s = self.segment_tables(phis, w_tab, lengths)
+        seg_of, frac, x_mid = [], [], []
+        x0 = 0.0
+        for i, L in enumerate(lengths):
+            n = max(1, int(np.ceil(float(L) / self.station_mm)))
+            for j in range(n):
+                seg_of.append(i)
+                frac.append(1.0 / n)
+                x_mid.append(x0 + (j + 0.5) * float(L) / n)
+            x0 += float(L)
+        seg_of = torch.as_tensor(seg_of, device=self.device)
+        frac = torch.as_tensor(frac, dtype=self.dtype, device=self.device)
+        x_mid = np.asarray(x_mid)
+        n_st = len(frac)
+        t_ig = torch.as_tensor(self.ignition_time * x_mid / x0, dtype=self.dtype,
+                               device=self.device)
+        # 점화 문 폭 — 이웃 스테이션 간격만큼 매끄럽게 (계단이면 압력에 톱니가 생긴다)
+        d_ig = max(self.ignition_time / n_st, 1e-3)
+        ab_rows, vol_rows, ap_rows = ab_s[seg_of], vol_s[seg_of], ap_s[seg_of]
+        n_w = w_tab.shape[0]
+        ar = torch.arange(n_st, device=self.device)
+        alpha, beta = float(self.erosive_alpha), float(self.erosive_beta)
+
+        def look(rows, w):
+            i = torch.clamp(torch.searchsorted(w_tab, w.detach().contiguous()) - 1, 0, n_w - 2)
+            u = torch.clamp((w - w_tab[i]) / (w_tab[i + 1] - w_tab[i]), 0.0, 1.0)
+            return rows[ar, i] * (1 - u) + rows[ar, i + 1] * u
+
+        def rhs(state):
+            t, w, rho = state[0], state[1:-1], state[-1]
+            p_pa = torch.clamp(rho * self.rt, min=1.0)
+            r0 = self.br.rate(p_pa / MPA_PA)                         # mm/s
+            if self.ignition_time > 0.0:
+                u = torch.clamp((t - t_ig) / d_ig + 0.5, 0.0, 1.0)
+                gate = u * u * (3.0 - 2.0 * u)
+            else:
+                gate = torch.ones_like(w)
+            ab = look(ab_rows, w) * frac * MM2_M2                     # m²
+            vol = (look(vol_rows, w) * frac).sum()
+            r = r0 * torch.ones_like(w)
+            if alpha > 0.0:
+                ap = torch.clamp(look(ap_rows, w), min=1.0) * MM2_M2   # m²
+                m0 = self.rho_p * ab * (r0 * 1e-3) * gate              # 기본 속도의 생성률
+                m_in = torch.cumsum(m0, 0) - 0.5 * m0                  # 스테이션 중앙 유량
+                g = torch.clamp(m_in / ap, min=1e-6)
+                dh = 2.0 * torch.sqrt(ap / np.pi)
+                r_e = alpha * g ** 0.8 * dh ** -0.2 * torch.exp(
+                    -beta * self.rho_p * (r0 * 1e-3) / g)
+                r = r + r_e * 1e3
+            dw = r * gate
+            v_free = torch.clamp(v_chamber - vol, min=1.0) * MM3_M3
+            burn = (ab * r * 1e-3 * gate).sum()                        # m³/s
+            mdot_out = p_pa * at / self.c_star_actual
+            drho = (self.rho_p * burn - mdot_out - rho * burn) / v_free
+            return torch.cat([torch.ones(1, dtype=self.dtype, device=self.device), dw,
+                              drho.reshape(1)])
+
+        y0 = torch.cat([torch.zeros(1 + n_st, dtype=self.dtype, device=self.device),
+                        torch.as_tensor([self.p_ambient * MPA_PA / self.rt],
+                                        dtype=self.dtype, device=self.device)])
+        return rhs, y0, n_st
+
     # ------------------------------------------------------------------ 적분
     def simulate(self, r0, a, b, lengths, a_throat, expansion_ratio=None,
                  tail_taus: float = 6.0):
@@ -261,6 +353,11 @@ class DiffMotor:
                      / (self.rt * at))
             tau_min = float(tau_w[0])
             t_end = t_burn + tail_taus * tau_min * 20.0
+            if self.quasi_1d:
+                # 늦게 점화한 스테이션은 웹이 뒤처진다 → τ 를 **늦게** 키우는 쪽이
+                # 보수적이다 (`_build_schedule` 의 단조 가정 유지).
+                t_of_w = t_of_w + self.ignition_time
+                t_end = t_end + self.ignition_time
             h_list = _build_schedule(t_of_w, tau_w, self.h_max, t_end)
             n_steps = len(h_list)
             # ⚠ **보고용 스칼라다. 적분에 쓰면 안 된다.** 스케줄은 강성 가드
@@ -295,6 +392,11 @@ class DiffMotor:
             return torch.stack([r_mm,
                                 (mdot_gen - mdot_out - rho * dv_free) / v_free])
 
+        if self.quasi_1d:
+            rhs, y, n_st = self._station_rhs(phis, w_tab, lengths, at, v_chamber)
+            i_rho = -1
+        else:
+            i_rho = 1
         ps = [torch.as_tensor(self.p_ambient, dtype=self.dtype, device=self.device)]
         for hi in h_list:
             k1 = rhs(y)
@@ -302,7 +404,7 @@ class DiffMotor:
             k3 = rhs(y + 0.5 * hi * k2)
             k4 = rhs(y + hi * k3)
             y = y + (hi / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
-            ps.append(torch.clamp(y[1] * self.rt, min=1.0) / MPA_PA)
+            ps.append(torch.clamp(y[i_rho] * self.rt, min=1.0) / MPA_PA)
         p = torch.stack(ps)
         t = torch.as_tensor(np.concatenate([[0.0], np.cumsum(h_list)]),
                             dtype=self.dtype, device=self.device)

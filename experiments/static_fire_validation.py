@@ -229,6 +229,10 @@ def part_inverse(name, k_cal, iters, tol_x, cf_eff=0.95):
 CURVES = {"G03": ("data/static_fire/G03_11g3_clean.csv", "pressure_bar_gauge"),
           # TMS 는 11g3 기준으로 교정한 압력 열(×1.151)을 쓴다 — 사양서 규약
           "TMS-0531-1931": ("data/static_fire/TMS_0531_1931.csv",
+                            "pressure_bar_gauge_cal11g3"),
+          "TMS-0531-1839": ("data/static_fire/TMS_0531_1839.csv",
+                            "pressure_bar_gauge_cal11g3"),
+          "TMS-0516-1947": ("data/static_fire/TMS_0516_1947.csv",
                             "pressure_bar_gauge_cal11g3")}
 P_AMB = 0.1013
 
