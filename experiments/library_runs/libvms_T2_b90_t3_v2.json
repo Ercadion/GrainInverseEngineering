@@ -1,0 +1,224 @@
+{
+ "case": "T2",
+ "desc": "예시 1 — 3-로브 Ø60×90 (CSV)",
+ "budget": 90,
+ "tol": 0.03,
+ "tag": "v2",
+ "throat": "고정 Ø6.20 mm (30.19 mm²)",
+ "d_outer": 60.0,
+ "lengths": [
+  90.0
+ ],
+ "match_only_default": {
+  "match_s": 5.0496909618377686,
+  "top": [
+   {
+    "label": "star1 k=3 r0=0.300R A=0.45r0",
+    "qs_gap_pp": 0.0,
+    "ode_gap_pp": 0.0,
+    "ode_in_set": true,
+    "qs_err": {
+     "shape": 2.3100681728634433,
+     "impulse": 0.9589068196226345,
+     "f_max": 0.8230685468239151,
+     "p_shape": 2.1587261545883925,
+     "p_max": 0.7564998670766759
+    },
+    "ode_err": {
+     "shape": 1.9103707150551117,
+     "impulse": 2.0466494191469344,
+     "f_max": 0.7521398781267652,
+     "p_shape": 1.924064949513216,
+     "p_max": 0.6977400951790497
+    }
+   },
+   {
+    "label": "star2 k=3 r0=0.300R A=0.35r0 b=+0.3",
+    "qs_gap_pp": 0.0,
+    "ode_gap_pp": 0.0,
+    "ode_in_set": true,
+    "qs_err": {
+     "shape": 2.9003493260503443,
+     "impulse": 0.9641357360319301,
+     "f_max": 1.1250051476500251,
+     "p_shape": 3.120263185513318,
+     "p_max": 0.9985791524602426
+    },
+    "ode_err": {
+     "shape": 3.8381310077659365,
+     "impulse": 2.024098696797295,
+     "f_max": 1.1469890210853304,
+     "p_shape": 4.005858054302077,
+     "p_max": 1.0060937272273696
+    }
+   },
+   {
+    "label": "star1 k=4 r0=0.300R A=0.35r0",
+    "qs_gap_pp": 0.0,
+    "ode_gap_pp": 0.0,
+    "ode_in_set": true,
+    "qs_err": {
+     "shape": 3.7701772783233696,
+     "impulse": 1.7026330554880797,
+     "f_max": 0.22995580739133864,
+     "p_shape": 3.6704854952943866,
+     "p_max": 0.14535896269349255
+    },
+    "ode_err": {
+     "shape": 4.5772620474681895,
+     "impulse": 2.7940722024334894,
+     "f_max": 0.13393062389021104,
+     "p_shape": 4.302072174608891,
+     "p_max": 0.06590904965769111
+    }
+   }
+  ]
+ },
+ "match_only_tol": {
+  "match_s": 3.8381505012512207,
+  "top": [
+   {
+    "label": "star1 k=3 r0=0.300R A=0.45r0",
+    "qs_gap_pp": 0.0,
+    "ode_gap_pp": 0.0,
+    "ode_in_set": true,
+    "qs_err": {
+     "shape": 2.3100681728634433,
+     "impulse": 0.9589068196226345,
+     "f_max": 0.8230685468239151,
+     "p_shape": 2.1587261545883925,
+     "p_max": 0.7564998670766759
+    },
+    "ode_err": {
+     "shape": 1.9103707150551117,
+     "impulse": 2.0466494191469344,
+     "f_max": 0.7521398781267652,
+     "p_shape": 1.924064949513216,
+     "p_max": 0.6977400951790497
+    }
+   },
+   {
+    "label": "star2 k=3 r0=0.300R A=0.35r0 b=+0.3",
+    "qs_gap_pp": 0.12026318551331822,
+    "ode_gap_pp": 1.0058580543020774,
+    "ode_in_set": false,
+    "qs_err": {
+     "shape": 2.9003493260503443,
+     "impulse": 0.9641357360319301,
+     "f_max": 1.1250051476500251,
+     "p_shape": 3.120263185513318,
+     "p_max": 0.9985791524602426
+    },
+    "ode_err": {
+     "shape": 3.8381310077659365,
+     "impulse": 2.024098696797295,
+     "f_max": 1.1469890210853304,
+     "p_shape": 4.005858054302077,
+     "p_max": 1.0060937272273696
+    }
+   },
+   {
+    "label": "star2 k=4 r0=0.350R A=0.15r0 b=+0.3",
+    "qs_gap_pp": 0.5379398761078464,
+    "ode_gap_pp": 1.4684515994530276,
+    "ode_in_set": false,
+    "qs_err": {
+     "shape": 3.5156839168818435,
+     "impulse": 1.7404554396662946,
+     "f_max": 2.477850021151561,
+     "p_shape": 3.5379398761078464,
+     "p_max": 2.3190635960955333
+    },
+    "ode_err": {
+     "shape": 4.468451599453028,
+     "impulse": 0.7173051147865711,
+     "f_max": 2.6243332851943197,
+     "p_shape": 4.248962153790088,
+     "p_max": 2.4541838905842175
+    }
+   }
+  ]
+ },
+ "library": {
+  "runs": [
+   {
+    "seed": 0,
+    "label": "star1 k=3 r0=0.300R A=0.45r0",
+    "iters_used": 1,
+    "in_set": true,
+    "stage_passed": "A",
+    "worst_gap_pp": 0.0,
+    "complexity": 4.050000000000001,
+    "stages": [
+     {
+      "stage": "A",
+      "modes": [
+       3
+      ],
+      "iters_used": 1,
+      "cap": 15,
+      "in_set": true,
+      "worst_gap_pp": 0.0,
+      "stop_reason": "집합 진입"
+     }
+    ],
+    "violated": []
+   },
+   {
+    "seed": 1,
+    "label": "star2 k=3 r0=0.300R A=0.35r0 b=+0.3",
+    "iters_used": 2,
+    "in_set": true,
+    "stage_passed": "A",
+    "worst_gap_pp": 0.0,
+    "complexity": 4.2549992463118675,
+    "stages": [
+     {
+      "stage": "A",
+      "modes": [
+       3,
+       6
+      ],
+      "iters_used": 2,
+      "cap": 15,
+      "in_set": true,
+      "worst_gap_pp": 0.0,
+      "stop_reason": "집합 진입"
+     }
+    ],
+    "violated": []
+   },
+   {
+    "seed": 2,
+    "label": "star2 k=4 r0=0.350R A=0.15r0 b=+0.3",
+    "iters_used": 6,
+    "in_set": true,
+    "stage_passed": "A",
+    "worst_gap_pp": 0.0,
+    "complexity": 2.1042906200095737,
+    "stages": [
+     {
+      "stage": "A",
+      "modes": [
+       4,
+       8
+      ],
+      "iters_used": 6,
+      "cap": 15,
+      "in_set": true,
+      "worst_gap_pp": 0.0,
+      "stop_reason": "집합 진입"
+     }
+    ],
+    "violated": []
+   }
+  ],
+  "iters_total": 9,
+  "first_pass": 1,
+  "pass": true,
+  "n_pass": 3,
+  "best_gap_pp": 0.0,
+  "match_s": 4.311625719070435,
+  "elapsed_s": 53.141271114349365
+ }
+}

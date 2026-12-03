@@ -1,0 +1,300 @@
+{
+ "case": "T3",
+ "desc": "예시 2 — 3-로브 Ø44×74×3 세그먼트 (CSV)",
+ "budget": 90,
+ "tol": 0.015,
+ "tag": "",
+ "throat": "고정 Ø10.50 mm (86.59 mm²)",
+ "d_outer": 44.0,
+ "lengths": [
+  74.0,
+  74.0,
+  74.0
+ ],
+ "match_only_default": {
+  "match_s": 6.675609350204468,
+  "top": [
+   {
+    "label": "star1 k=3 r0=0.600R A=0.25r0",
+    "qs_gap_pp": 0.0,
+    "ode_gap_pp": 0.0,
+    "ode_in_set": true,
+    "qs_err": {
+     "shape": 3.3633842755509695,
+     "impulse": 2.403995792027777,
+     "f_max": 0.9081955450953586,
+     "p_shape": 3.2343947385592444,
+     "p_max": 0.8304125303587958
+    },
+    "ode_err": {
+     "shape": 2.5919274766074896,
+     "impulse": 1.799204539783614,
+     "f_max": 0.899205441311584,
+     "p_shape": 2.439358535445348,
+     "p_max": 0.8270679500437071
+    }
+   },
+   {
+    "label": "star2 k=4 r0=0.600R A=0.15r0 b=+0.3",
+    "qs_gap_pp": 0.0,
+    "ode_gap_pp": 0.0,
+    "ode_in_set": true,
+    "qs_err": {
+     "shape": 4.4558429378649445,
+     "impulse": 0.12576281654190805,
+     "f_max": 0.22535003704674464,
+     "p_shape": 5.056835618072212,
+     "p_max": 0.3254190511650174
+    },
+    "ode_err": {
+     "shape": 4.356020441735904,
+     "impulse": 0.4917439969271802,
+     "f_max": 0.20520407580689437,
+     "p_shape": 4.830102326556716,
+     "p_max": 0.29766480437165793
+    }
+   },
+   {
+    "label": "star2 k=3 r0=0.600R A=0.15r0 b=+0.3",
+    "qs_gap_pp": 0.0,
+    "ode_gap_pp": 0.0,
+    "ode_in_set": true,
+    "qs_err": {
+     "shape": 4.814191548296801,
+     "impulse": 0.23396234559357262,
+     "f_max": 3.083368216034768,
+     "p_shape": 5.113641582851898,
+     "p_max": 2.90838432964183
+    },
+    "ode_err": {
+     "shape": 4.948134567885338,
+     "impulse": 0.3662781326413443,
+     "f_max": 3.096662030609929,
+     "p_shape": 5.087264487384481,
+     "p_max": 2.907117175660216
+    }
+   }
+  ]
+ },
+ "match_only_tol": {
+  "match_s": 3.9910669326782227,
+  "top": [
+   {
+    "label": "star1 k=3 r0=0.600R A=0.25r0",
+    "qs_gap_pp": 1.8633842755509695,
+    "ode_gap_pp": 1.0919274766074896,
+    "ode_in_set": false,
+    "qs_err": {
+     "shape": 3.3633842755509695,
+     "impulse": 2.403995792027777,
+     "f_max": 0.9081955450953586,
+     "p_shape": 3.2343947385592444,
+     "p_max": 0.8304125303587958
+    },
+    "ode_err": {
+     "shape": 2.5919274766074896,
+     "impulse": 1.799204539783614,
+     "f_max": 0.899205441311584,
+     "p_shape": 2.439358535445348,
+     "p_max": 0.8270679500437071
+    }
+   },
+   {
+    "label": "star2 k=4 r0=0.600R A=0.15r0 b=+0.3",
+    "qs_gap_pp": 3.556835618072212,
+    "ode_gap_pp": 3.330102326556716,
+    "ode_in_set": false,
+    "qs_err": {
+     "shape": 4.4558429378649445,
+     "impulse": 0.12576281654190805,
+     "f_max": 0.22535003704674464,
+     "p_shape": 5.056835618072212,
+     "p_max": 0.3254190511650174
+    },
+    "ode_err": {
+     "shape": 4.356020441735904,
+     "impulse": 0.4917439969271802,
+     "f_max": 0.20520407580689437,
+     "p_shape": 4.830102326556716,
+     "p_max": 0.29766480437165793
+    }
+   },
+   {
+    "label": "star2 k=3 r0=0.600R A=0.15r0 b=+0.3",
+    "qs_gap_pp": 3.613641582851898,
+    "ode_gap_pp": 3.5872644873844806,
+    "ode_in_set": false,
+    "qs_err": {
+     "shape": 4.814191548296801,
+     "impulse": 0.23396234559357262,
+     "f_max": 3.083368216034768,
+     "p_shape": 5.113641582851898,
+     "p_max": 2.90838432964183
+    },
+    "ode_err": {
+     "shape": 4.948134567885338,
+     "impulse": 0.3662781326413443,
+     "f_max": 3.096662030609929,
+     "p_shape": 5.087264487384481,
+     "p_max": 2.907117175660216
+    }
+   }
+  ]
+ },
+ "library": {
+  "runs": [
+   {
+    "seed": 0,
+    "label": "star1 k=3 r0=0.600R A=0.25r0",
+    "iters_used": 2,
+    "in_set": true,
+    "stage_passed": "A",
+    "worst_gap_pp": 0.0,
+    "complexity": 3.220000354785773,
+    "stages": [
+     {
+      "stage": "A",
+      "modes": [
+       3
+      ],
+      "iters_used": 2,
+      "cap": 15,
+      "in_set": true,
+      "worst_gap_pp": 0.0,
+      "stop_reason": "집합 진입"
+     }
+    ],
+    "violated": []
+   },
+   {
+    "seed": 1,
+    "label": "star2 k=4 r0=0.600R A=0.15r0 b=+0.3",
+    "iters_used": 30,
+    "in_set": false,
+    "stage_passed": null,
+    "worst_gap_pp": 0.8578949099074151,
+    "complexity": 5.346250396609284,
+    "stages": [
+     {
+      "stage": "A",
+      "modes": [
+       4,
+       8
+      ],
+      "iters_used": 15,
+      "cap": 15,
+      "in_set": false,
+      "worst_gap_pp": 0.9329406125467217,
+      "stop_reason": "반복 수 소진"
+     },
+     {
+      "stage": "B",
+      "modes": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6,
+       7,
+       8
+      ],
+      "iters_used": 15,
+      "cap": 15,
+      "in_set": false,
+      "worst_gap_pp": 0.8578949099074151,
+      "stop_reason": "반복 수 소진"
+     }
+    ],
+    "violated": []
+   },
+   {
+    "seed": 2,
+    "label": "star2 k=3 r0=0.600R A=0.15r0 b=+0.3",
+    "iters_used": 16,
+    "in_set": true,
+    "stage_passed": "B",
+    "worst_gap_pp": 0.0,
+    "complexity": 4.689659039439445,
+    "stages": [
+     {
+      "stage": "A",
+      "modes": [
+       3,
+       6
+      ],
+      "iters_used": 15,
+      "cap": 15,
+      "in_set": false,
+      "worst_gap_pp": 0.4135847231741714,
+      "stop_reason": "반복 수 소진"
+     },
+     {
+      "stage": "B",
+      "modes": [
+       1,
+       2,
+       3,
+       4,
+       5,
+       6
+      ],
+      "iters_used": 1,
+      "cap": 15,
+      "in_set": true,
+      "worst_gap_pp": 0.0,
+      "stop_reason": "집합 진입"
+     }
+    ],
+    "violated": []
+   }
+  ],
+  "iters_total": 48,
+  "first_pass": 2,
+  "pass": true,
+  "n_pass": 2,
+  "best_gap_pp": 0.0,
+  "match_s": 3.757993698120117,
+  "elapsed_s": 269.42574310302734
+ },
+ "multistart": {
+  "runs": [
+   {
+    "seed": 0,
+    "iters_used": 30,
+    "in_set": false,
+    "worst_gap_pp": 12.119561924158733,
+    "complexity": 9.719238703318014,
+    "violated": [
+     "장약 질량"
+    ]
+   },
+   {
+    "seed": 1,
+    "iters_used": 30,
+    "in_set": false,
+    "worst_gap_pp": 16.908146365490982,
+    "complexity": 10.306830902273102,
+    "violated": [
+     "장약 질량"
+    ]
+   },
+   {
+    "seed": 2,
+    "iters_used": 30,
+    "in_set": false,
+    "worst_gap_pp": 22.157410483996753,
+    "complexity": 11.298479937525428,
+    "violated": [
+     "장약 질량"
+    ]
+   }
+  ],
+  "iters_total": 90,
+  "first_pass": null,
+  "pass": false,
+  "n_pass": 0,
+  "best_gap_pp": 12.119561924158733,
+  "elapsed_s": 666.3367474079132
+ }
+}
