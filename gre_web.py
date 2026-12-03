@@ -350,6 +350,9 @@ def estimate_iters(spec: dict) -> int:
         return int(spec.get("iters", 90))
     if mode == "family":
         return int(spec.get("iters", 90)) * int(spec.get("n_starts", 6))
+    if mode == "lib":
+        # 라이브러리 매칭 — `iters` 가 **씨앗 전체의 총예산**이다 (상한)
+        return int(spec.get("iters", 90))
     # 최소 K — 조기 종료하므로 **상한**이다
     k_max = int(spec.get("k_max", 4))
     per = int(spec.get("iters_per_k", 120))
@@ -480,6 +483,30 @@ def run_job(job: Job):
             rep, curves = final_report(motor, dv, target, limits, weights,
                                        tol=tol)
             extra["hist"] = None
+        elif mode == "lib":
+            # ── DB 매칭 → 미세조절. 반환 모양이 `solution_family` 와 같아
+            #    해 족 표·추천 설계 경로를 그대로 쓴다.
+            from gre.library.refine import library_search
+            res = library_search(
+                motor, target, limits=limits, weights=weights, tol=tol,
+                lengths=tuple(lengths), throat=throat,
+                top_k=int(spec.get("top_k", 3)),
+                iters=int(spec.get("iters", 90)),
+                staged=str(spec.get("staged", "1")) != "0")
+            extra["family"] = res
+            extra["library"] = _library_info(res)
+            if not res["accepted"]:
+                out = family_result(res, target, tol, findings, tinfo, motor,
+                                    limits, None)
+                out["mode"] = "lib"
+                out["library"] = extra["library"]
+                job.result = out
+                job.status = "완료"
+                return
+            dv = _dv_from(res["recommended"], lengths)
+            rep, curves = final_report(motor, dv, target, limits, weights,
+                                       tol=tol)
+            extra["hist"] = None
         else:
             raise ValueError(f"모르는 실행 모드: {mode!r}")
 
@@ -509,6 +536,7 @@ def run_job(job: Job):
             "spread_mm": (extra.get("family", {}) or {}).get("spread_mm"),
             "tol_shape": float(tol.shape),
             "mink": extra.get("mink"),
+            "library": extra.get("library"),
         }
         job.status = "완료"
 
@@ -632,6 +660,25 @@ def _jsonable(obj):
     if isinstance(obj, (str, int, float)):
         return obj
     return str(obj)
+
+
+def _library_info(res: dict) -> dict:
+    """라이브러리 매칭 결과 중 화면에 보일 것 — 후보 표와 예산 회계."""
+    return _safe(_jsonable({
+        "match_text": res.get("match_text"),
+        "match_rows": res.get("match_rows"),
+        "match_s": res.get("match_s"),
+        "far": bool(res["match"]["far"]),
+        "far_reason": res["match"].get("far_reason"),
+        "iters_total": res.get("iters_total"),
+        "iters_budget": res.get("iters_budget"),
+        "first_pass_iters": res.get("first_pass_iters"),
+        "seeds": [{"seed": r["seed"], "label": r["seed_label"],
+                   "stage_passed": r["stage_passed"],
+                   "iters_used": r["iters_used"], "in_set": bool(r["in_set"]),
+                   "worst_gap_pp": r["admissibility"]["worst_gap_pp"],
+                   "stages": r["stages"]} for r in res["family"]],
+    }))
 
 
 def family_result(fam, target, tol, findings, tinfo, motor, limits, dv):
@@ -1002,6 +1049,8 @@ def selftest() -> bool:
     chk("최소 K (warm)", estimate_iters({"mode": "mink", "k_max": 4,
                                          "iters_per_k": 120,
                                          "seeding": "warm"}), 600)
+    chk("DB 매칭 (총예산)", estimate_iters({"mode": "lib", "iters": 90,
+                                           "top_k": 3}), 90)
 
     print("짧은 실제 실행 — 알려진 형상에서 생성 → 단일 모드 8 반복")
     spec = {
@@ -1030,6 +1079,18 @@ def selftest() -> bool:
         chk("진행률이 올라갔다", job.iters_seen >= 1, True)
     else:
         chk("결과가 있다", False)
+
+    print("짧은 실제 실행 — DB 매칭 → 미세조절 (총예산 6)")
+    spec_l = dict(spec, mode="lib", iters=6, top_k=2, staged=1)
+    job_l = Job("stl", spec_l)
+    t0 = time.perf_counter()
+    run_job(job_l)
+    print(f"    ({time.perf_counter()-t0:.0f} s, 상태 {job_l.status})")
+    chk("DB 매칭 실행 상태", job_l.status, "완료")
+    lib_info = (job_l.result or {}).get("library") or {}
+    chk("후보 표가 나온다", bool(lib_info.get("match_text")), True)
+    chk("씨앗 2 개가 기록된다", len(lib_info.get("seeds") or []), 2)
+    chk("예산을 넘지 않는다", int(lib_info.get("iters_total") or 99) <= 6, True)
 
     print("CAD 내보내기 — 사용자 세 규칙")
     if job.result and job.result.get("in_set"):
@@ -1244,6 +1305,7 @@ pre.table{background:var(--bg); border:1px solid var(--layer2);
             <option value="single">단일 실행 — 씨앗 하나</option>
             <option value="family">해 족 — 여러 출발점 비교</option>
             <option value="mink">최소 복잡도 K 탐색</option>
+            <option value="lib">형상 DB 매칭 → 미세조절</option>
           </select></div>
         <div class="modehelp" id="modehelp"></div>
         <div id="modeParams"></div>
@@ -1337,13 +1399,18 @@ const MODE_HELP = {
           '같은 곡선에 다른 형상이 여럿 나오는 것을 보여 주는 화면입니다. ' +
           '시간이 씨앗 수만큼 배로 듭니다.',
   mink:   'K=0(원형)부터 올려 가며 처음 허용 집합에 드는 모드 수를 찾습니다. ' +
-          '간단한 형상으로 되면 복잡하게 갈 이유가 없다는 원칙입니다. 가장 깁니다.'
+          '간단한 형상으로 되면 복잡하게 갈 이유가 없다는 원칙입니다. 가장 깁니다.',
+  lib:    '미리 계산한 형상 DB(원형·스타·2-모드 스타 1 226 개)에서 목표에 가장 가까운 ' +
+          '구조가 다른 후보를 고르고(약 2 초), 그 족의 계수만 풀어 맞춘 뒤 모자라면 ' +
+          '모드를 전부 열어 마저 맞춥니다. 반복 수는 씨앗 전체의 총예산입니다.'
 };
 const MODE_PARAMS = {
   single: [['iters','반복 수',90]],
   family: [['iters','씨앗당 반복 수',90],['n_starts','씨앗 수',6]],
   mink:   [['k_max','최대 K',4],['iters_per_k','K 당 반복 수',120],
-           ['n_seeds','씨앗 수 (독립 씨앗일 때만)',3]]
+           ['n_seeds','씨앗 수 (독립 씨앗일 때만)',3]],
+  lib:    [['iters','총 반복 예산 (씨앗 전체)',90],['top_k','DB 후보 수 (씨앗)',3],
+           ['staged','족 파라미터 먼저 (1=예, 0=전체 모드로 바로)',1]]
 };
 const TGT_PARAMS = {
   known: [['k_r0','목표 형상 r0 [mm]','11'],
@@ -1606,6 +1673,29 @@ function render(d){
     if(d.spread_mm) h += `<div class="cap">합격한 설계들 사이의 형상 거리 `
       + `(회전 정렬 후): 최소 ${f2(d.spread_mm.min)} · 중앙 ${f2(d.spread_mm.median)}`
       + ` · 최대 ${f2(d.spread_mm.max)} mm. <b>해는 하나가 아니다</b> — 이 표에서 고른다.</div>`;
+  }
+  if(d.library){
+    const L = d.library;
+    h += '<h3 class="sec">형상 DB 매칭 — 씨앗 후보</h3>';
+    h += `<div class="cap">준정상 채점 ${f2(L.match_s)} s · 사용 반복 `
+       + `${L.iters_total} / 예산 ${L.iters_budget}`
+       + (L.first_pass_iters ? ` · 첫 합격까지 <b>${L.first_pass_iters}</b> 반복` : '')
+       + '. 점수는 씨앗 순위용 근사(준정상)이고 합격 판정은 ODE 가 합니다.</div>';
+    if(L.far) h += '<div class="bad">제작 가능한 가장 가까운 DB 형상도 사양에서 10 %p 넘게 '
+       + '떨어져 있습니다 — ' + esc(L.far_reason||'') + '</div>';
+    if(L.match_text) h += '<pre class="table">'+esc(L.match_text)+'</pre>';
+    if(L.seeds && L.seeds.length){
+      h += '<table class="iter"><tr><th>씨앗</th><th class="l">출발 형상</th>'
+        + '<th class="l">단계별 (사용/상한 반복)</th><th>통과 단계</th><th>최대 초과 %p</th></tr>';
+      for(const r of L.seeds){
+        const st = (r.stages||[]).map(x=>`${x.stage}: ${x.iters_used}/${x.cap}`).join(' → ');
+        h += `<tr class="${r.in_set?'good':''}"><td>${r.seed+1}</td>`
+           + `<td class="l">${esc(r.label)}</td><td class="l">${esc(st)}</td>`
+           + `<td>${r.stage_passed ? (r.stage_passed==='A'?'A (족 계수만)':'B (전체 모드)') : '—'}</td>`
+           + `<td>${r.worst_gap_pp>0?f2(r.worst_gap_pp):'—'}</td></tr>`;
+      }
+      h += '</table>';
+    }
   }
   if(d.family_table) h += '<pre class="table">'+esc(d.family_table)+'</pre>';
   if(d.mink){

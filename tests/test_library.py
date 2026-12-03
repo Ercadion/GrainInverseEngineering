@@ -1,0 +1,183 @@
+"""형상 DB 매칭 — 무차원화, 조립, 준정상 채점, 미세조절 회계."""
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+torch.set_default_dtype(torch.float64)
+
+from gre.library.build import N_MODES_MAX, entry_tables, family_grid  # noqa: E402
+from gre.library.match import (Library, _rate, compose_tables,         # noqa: E402
+                               load_library, match, quasi_steady_curves,
+                               required_ab)
+from gre.optimize.constraints import ManufacturingLimits, ThroatSpec    # noqa: E402
+from gre.optimize.forward import DiffMotor, resample                    # noqa: E402
+from gre.optimize.loss import Target, Tolerances                        # noqa: E402
+
+N = 61          # 시험용 거친 격자 — 성질은 격자와 무관하다
+
+
+def _star(k, r_hat, al):
+    a = np.zeros(N_MODES_MAX)
+    a[k - 1] = al * r_hat
+    return a
+
+
+def _mini_lib(entries, n_grid=N):
+    res = [entry_tables(r, a, np.zeros(N_MODES_MAX), n_grid=n_grid) for r, a in entries]
+    return Library(family=np.array(["x"] * len(entries)), k=np.zeros(len(entries), int),
+                   r0_hat=np.array([e[0] for e in entries]),
+                   a_hat=np.stack([e[1] for e in entries]),
+                   b_hat=np.zeros((len(entries), N_MODES_MAX)),
+                   label=np.array([f"e{i}" for i in range(len(entries))]),
+                   w_hat_max=np.array([r[0] for r in res]),
+                   p_hat=np.stack([r[1] for r in res]),
+                   a_end_hat=np.stack([r[2] for r in res]),
+                   n_grid=n_grid, eps_cells=1.5, version=1)
+
+
+def test_scale_invariance_is_exact():
+    """무차원 표는 케이스 크기와 무관하다 — 격자가 칸 단위로 정의돼 있어서."""
+    a = _star(5, 0.45, 0.3)
+    w1, p1, e1 = entry_tables(0.45, a, np.zeros(N_MODES_MAX), n_grid=N, d_ref=2.0)
+    w2, p2, e2 = entry_tables(0.45, a, np.zeros(N_MODES_MAX), n_grid=N, d_ref=73.0)
+    assert abs(w1 - w2) < 1e-12
+    assert np.abs(p1 - p2).max() < 1e-10
+    assert np.abs(e1 - e2).max() < 1e-10
+
+
+@pytest.mark.parametrize("d, lengths, ends", [(60.0, [95.0], True),
+                                              (44.0, [74.0, 74.0, 74.0], True),
+                                              (50.0, [40.0, 80.0], False)])
+def test_composed_tables_match_the_forward_model(d, lengths, ends):
+    """조립한 A_b(w)·V(w) 가 `DiffMotor.tables` 와 같다 (보간 오차 수준).
+
+    DB 와 **같은 격자(121)** 에서 잰다. 거친 격자(61)에서는 둘레가 격자
+    양자화로 톱니져서 128 점 표가 그 톱니를 덜 잡아 국소 2.6 % 까지 벌어진다 —
+    DB 를 만든 격자에서는 0.5 % 안이다.
+    """
+    lib = _mini_lib([(0.40, np.zeros(N_MODES_MAX)), (0.45, _star(6, 0.45, 0.4))],
+                    n_grid=121)
+    m = DiffMotor(d_outer=d, n_grid=121, n_w=200, ends_burn=ends)
+    R = d / 2
+    w, ab, vol = compose_tables(lib, R, lengths, ends, n_w=200)
+    for i in range(len(lib)):
+        with torch.no_grad():
+            wt, abt, vt, _ = m.tables(torch.tensor(lib.r0_hat[i] * R),
+                                      torch.tensor(lib.a_hat[i] * R),
+                                      torch.tensor(lib.b_hat[i] * R), lengths)
+        assert abs(w[i, -1] - float(wt[-1])) < 1e-9
+        abi = np.interp(wt.numpy(), w[i], ab[i])
+        assert np.abs(abi - abt.numpy())[:-2].max() / float(abt.max()) < 0.01
+        assert abs(vol[i, 0] / float(vt[0]) - 1.0) < 1e-9
+
+
+def test_numpy_rate_equals_the_torch_rate():
+    m = DiffMotor(d_outer=60.0, n_grid=N)
+    p = np.geomspace(0.05, 15.0, 400)
+    rt = m.br.rate(torch.as_tensor(p)).numpy()
+    assert np.abs(_rate(m, p) / rt - 1.0).max() < 1e-12
+
+
+def test_inverse_map_recovers_the_burn_area_it_was_made_from():
+    """준정상 정방향 → `required_ab` 역변환이 같은 A_b(w) 를 돌려준다."""
+    lib = _mini_lib([(0.40, _star(3, 0.40, 0.3))])
+    m = DiffMotor(d_outer=60.0, n_grid=N)
+    w, ab, _ = compose_tables(lib, 30.0, [95.0], True)
+    t, p, f, eps = quasi_steady_curves(m, w, ab, 80.0)
+    req = required_ab(m, t[0], f[0], 80.0, eps_ratio=float(eps[0]))
+    win = req["window"]
+    assert np.abs(req["p"][win] / p[0][win] - 1.0).max() < 1e-6   # P 역산 (같은 ε)
+    # ε 를 주지 않으면 역변환이 스스로 고른다 — 대표압 규약이 조금 달라 0.3 % 안
+    req2 = required_ab(m, t[0], f[0], 80.0)
+    assert np.abs(req2["p"][win] / p[0][win] - 1.0).max() < 3e-3
+    ab_at = np.interp(req["w"][win], w[0], ab[0])
+    assert np.abs(req["ab"][win] / ab_at - 1.0).max() < 0.01      # A_b 역산
+
+
+def test_family_grid_is_geometrically_valid():
+    g = family_grid(quick=True)
+    assert {e[0] for e in g} == {"circle", "star1", "star2"}
+    th = np.linspace(0, 2 * np.pi, 512, endpoint=False)
+    for fam, k, r0, a, b, _ in g:
+        kk = np.arange(1, a.size + 1)[:, None]
+        r = r0 + (a[:, None] * np.cos(kk * th)).sum(0)
+        assert r.min() > 0 and r.max() < 1.0
+
+
+@pytest.fixture(scope="module")
+def roundtrip_target():
+    """DB 족 안의 형상(3-로브)에서 ODE 로 만든 목표 + 그 조건."""
+    m = DiffMotor(d_outer=60.0, n_grid=N, n_w=200, h_max=10e-3)
+    with torch.no_grad():
+        t, p, f, _ = m.simulate(torch.tensor(11.0), torch.tensor([0, 0, 2.2]),
+                                torch.zeros(3), [95.0], torch.tensor(78.0))
+    g = torch.linspace(0.0, float(t[-1]), 200)
+    tg = Target(t=g, f=resample(t, f, g), p=resample(t, p, g))
+    return m, tg, ThroatSpec.fixed(2.0 * np.sqrt(78.0 / np.pi))
+
+
+def test_match_finds_close_and_diverse_candidates(roundtrip_target):
+    m, tg, th = roundtrip_target
+    res = match(tg, m, [95.0], th, ManufacturingLimits(), Tolerances(), top_k=3)
+    c = res["candidates"]
+    assert len(c) == 3
+    assert c[0].worst_gap_pp == 0.0                    # 1 등은 10 % 사양 안
+    assert c[0].man_ok
+    assert len({(x.family, x.k) for x in c}) == 3      # 구조가 다른 씨앗
+    assert all(x.a_throat == pytest.approx(78.0) for x in c)   # 고정 목 준수
+    assert not res["far"]
+
+
+def test_band_throat_scans_inside_the_band(roundtrip_target):
+    m, tg, _ = roundtrip_target
+    th = ThroatSpec.band(8.0, 12.0)
+    res = match(tg, m, [95.0], th, top_k=2)
+    lo, hi = th.bounds_mm2
+    assert all(lo - 1e-9 <= c.a_throat <= hi + 1e-9 for c in res["candidates"])
+
+
+def test_stage_a_keeps_frozen_modes_at_zero(roundtrip_target):
+    """족 파라미터 단계는 그 족이 쓰지 않는 모드를 정확히 0 에 둔다."""
+    from gre.library.refine import _design_vars
+    from gre.optimize.runner import optimize
+    m, tg, th = roundtrip_target
+    tol = Tolerances(shape=0.001, impulse=0.001, f_max=0.001,
+                     p_shape=0.001, p_max=0.001)           # 집합 진입으로 멈추지 않게
+    a0 = np.array([0.0, 0.0, 2.0, 0.0, 0.0, 0.3])
+    dv = _design_vars(11.0, a0, np.zeros(6), 78.0, [95.0], trainable=[3, 6])
+    dv, hist = optimize(m, dv, tg, iters=3, verbose=False, tol=tol, throat=th)
+    a, b = dv.a.detach().numpy(), dv.b.detach().numpy()
+    for j in (0, 1, 3, 4):
+        assert a[j] == 0.0 and b[j] == 0.0
+    assert a[2] != 2.0                                        # 열린 모드는 움직였다
+
+
+def test_library_search_respects_the_total_budget(roundtrip_target):
+    from gre.library.refine import library_search
+    m, tg, th = roundtrip_target
+    tol = Tolerances(shape=0.001, impulse=0.001, f_max=0.001,
+                     p_shape=0.001, p_max=0.001)
+    res = library_search(m, tg, tol=tol, lengths=(95.0,), throat=th, top_k=2,
+                         iters=4, verbose=False)
+    assert res["iters_total"] <= 4
+    assert len(res["family"]) == 2
+    for r in res["family"]:
+        assert sum(s["iters_used"] for s in r["stages"]) == r["iters_used"]
+        assert r["a_throat"] == pytest.approx(78.0)
+
+
+def test_default_library_file_loads():
+    lib = load_library()
+    assert len(lib) > 1000
+    assert lib.p_hat.shape == lib.a_end_hat.shape
+    assert set(np.unique(lib.family)) == {"circle", "star1", "star2"}
+
+
+def test_far_warning_names_the_manufacturing_limit(roundtrip_target):
+    """곡선을 맞추는 형상이 전부 장약 한계에 걸리면 경고가 **그 이유**를 말한다."""
+    m, tg, th = roundtrip_target
+    res = match(tg, m, [95.0], th, ManufacturingLimits(mass_max=60.0), Tolerances(),
+                top_k=2, thin_check=False)
+    assert res["far"]
+    assert res["best_gap_any_pp"] <= 10.0
+    assert "장약 질량" in res["far_reason"]
