@@ -225,9 +225,140 @@ def part_inverse(name, k_cal, iters, tol_x, cf_eff=0.95):
     return out
 
 
+# ═══════════════════════════════════════════ 실측 곡선 (두 번째 자료)
+CURVES = {"G03": ("data/static_fire/G03_11g3_clean.csv", "pressure_bar_gauge"),
+          # TMS 는 11g3 기준으로 교정한 압력 열(×1.151)을 쓴다 — 사양서 규약
+          "TMS-0531-1931": ("data/static_fire/TMS_0531_1931.csv",
+                            "pressure_bar_gauge_cal11g3")}
+P_AMB = 0.1013
+
+
+def load_curve(name):
+    """실측 곡선 → (t, P_abs[MPa], F[N]). t = 0 은 **지속 점화** 시작.
+
+    G03 는 점화기 첨두(t≈0) 뒤 0.6 s 지연이 있다. 그래서 '처음 5 % 를 넘는 점'이
+    아니라 '처음 20 % 를 넘는 점 바로 앞의 5 % 교차'를 시작으로 잡는다. 끝은 마지막
+    5 % 교차 — 사양서의 연소시간 정의와 같다.
+    """
+    path, pcol = CURVES[name]
+    a = np.genfromtxt(os.path.join(ROOT, path), delimiter=",", names=True)
+    t, f = a["time_s"], a["thrust_N"]
+    p = a[pcol] / 10.0 + P_AMB
+    fm = f.max()
+    i20 = int(np.argmax(f > 0.2 * fm))
+    i0 = i20
+    while i0 > 0 and f[i0 - 1] > 0.05 * fm:
+        i0 -= 1
+    i1 = int(np.where(f > 0.05 * fm)[0][-1])
+    s = slice(i0, i1 + 1)
+    return t[s] - t[i0], p[s], f[s]
+
+
+def _onset_trim(t, p, f):
+    fm = f.max()
+    idx = np.where(f > 0.05 * fm)[0]
+    s = slice(idx[0], idx[-1] + 1)
+    return t[s] - t[idx[0]], p[s], f[s]
+
+
+def curve_err(tm, pm, fm, tq, pq, fq, n=300):
+    """두 곡선(각자 점화 기준으로 정렬)의 차이 — 정규화 시간축 RMS 와 요약값.
+
+    shape_* = 각자 연소시간으로 정규화한 시간축에서, 각자 최대값으로 나눈 곡선의 RMS
+    차 [%]. 연소시간·최대값 오차는 따로 본다 — 모양과 크기를 섞지 않는다.
+    """
+    def norm(t, y):
+        u = np.linspace(0, 1, n)
+        return np.interp(u, t / t[-1], y / y.max())
+    out = dict(shape_P=100 * float(np.sqrt(np.mean((norm(tq, pq) - norm(tm, pm)) ** 2))),
+               shape_F=100 * float(np.sqrt(np.mean((norm(tq, fq) - norm(tm, fm)) ** 2))))
+    # 절대 시간축 RMS (시간 오차까지 포함) — 측정 최대값으로 정규화
+    tg = np.linspace(0, max(tm[-1], tq[-1]), n)
+    pi = lambda t, y: np.interp(tg, t, y, right=0.0)
+    out["abs_P"] = 100 * float(np.sqrt(np.mean((pi(tq, pq) - pi(tm, pm)) ** 2)) / pm.max())
+    out["abs_F"] = 100 * float(np.sqrt(np.mean((pi(tq, fq) - pi(tm, fm)) ** 2)) / fm.max())
+    for q, a, b in (("p_max", pq.max(), pm.max()), ("f_max", fq.max(), fm.max()),
+                    ("impulse", np.trapezoid(fq, tq), np.trapezoid(fm, tm)),
+                    ("t_b", tq[-1], tm[-1])):
+        out[q] = 100.0 * (a / b - 1.0)
+    return out
+
+
+def fit_curve(name, at, ks=None):
+    """k 를 **곡선 전체**(절대 시간축 압력 RMS)로 맞추고, cf_eff 는 총역적으로."""
+    tm, pm, fm = load_curve(name)
+    L = TESTS[name]["L"]
+
+    def run(k, cf=0.95):
+        t, p, f, _ = bates(build_motor(name, k, cf), L, at)
+        return _onset_trim(t, p, f)
+
+    best = None
+    for k in (ks if ks is not None else np.arange(0.56, 0.80, 0.01)):
+        tq, pq, fq = run(k)
+        e = curve_err(tm, pm, fm, tq, pq, fq)
+        if best is None or e["abs_P"] < best[1]["abs_P"]:
+            best = (float(k), e)
+    k = best[0]
+    tq, pq, fq = run(k)
+    cf = 0.95 * np.trapezoid(fm, tm) / np.trapezoid(fq, tq)
+    tq, pq, fq = run(k, cf)
+    return dict(k=k, cf_eff=float(cf), err=curve_err(tm, pm, fm, tq, pq, fq),
+                model=(tq, pq, fq), meas=(tm, pm, fm))
+
+
+def measured_target(name, smooth_s=0.015):
+    tm, pm, fm = load_curve(name)
+    dt = float(np.median(np.diff(tm)))
+    w = max(1, int(round(smooth_s / dt)))
+    if w > 1:                               # 5 kHz·1 kHz 잡음만 — TMS(85 Hz)는 그대로
+        ker = np.ones(w) / w
+        pm, fm = np.convolve(pm, ker, "same"), np.convolve(fm, ker, "same")
+    g = torch.linspace(0.0, float(tm[-1]), 320)
+    tt = torch.as_tensor(tm)
+    return Target(t=g, f=resample(tt, torch.as_tensor(fm), g).detach(),
+                  p=resample(tt, torch.as_tensor(pm), g).detach())
+
+
+def inverse_measured(name, arm, iters, tol_x):
+    """목표 = **실측 곡선**. arm: 'cal' (곡선 보정 k·cf) | 'raw' (k = 1, cf 0.95)."""
+    c = TESTS[name]
+    at = np.pi * (D_THROAT / 2) ** 2
+    fw = fit_curve(name, at)
+    k, cf = (fw["k"], fw["cf_eff"]) if arm == "cal" else (1.0, 0.95)
+    m = build_motor(name, k, cf)
+    target = measured_target(name)
+    th = ThroatSpec.fixed(D_THROAT)
+    tol = Tolerances(shape=tol_x, impulse=tol_x, f_max=tol_x, p_shape=tol_x, p_max=tol_x)
+    t0 = time.time()
+    mres = match(target, m, c["L"], th, ManufacturingLimits(), tol, top_k=3)
+    top = [dict(label=x.label, r0=x.r0, a=list(x.a), b=list(x.b), qs_gap=x.worst_gap_pp,
+                qs_err=x.errors_pct) for x in mres["candidates"]]
+    res = library_search(m, target, ManufacturingLimits(), LossWeights(), tol, c["L"],
+                         throat=th, top_k=3, iters=iters, lib=mres["library"])
+    best = _best(res)
+    judged = _judge(m, best, target, c["L"], tol)
+    # 실제 BATES 를 같은 (보정) 모델·같은 판정자로 — 모델 자체의 한계선
+    bates_ref = _judge(m, dict(r0=R_CORE, a=[0.0], b=[0.0], a_throat=at), target, c["L"], tol)
+    amp = float(np.sqrt(np.sum(np.square(best["a"])) + np.sum(np.square(best["b"]))))
+    out = dict(test=name, arm=arm, k=k, cf_eff=cf, tol=tol_x, iters=iters,
+               fit_err=fw["err"], match_top=top, best=best, r0=best["r0"],
+               r0_err_mm=best["r0"] - R_CORE, mode_rms_mm=amp, judged=judged,
+               bates_judged=bates_ref, iters_total=res["iters_total"],
+               s=time.time() - t0)
+    print(name, arm, f"k={k:.3f} top1={top[0]['label']} r0={best['r0']:.2f} |modes|={amp:.2f}"
+          f" gap={judged['gap']:.2f} err={ {q: round(v, 1) for q, v in judged['err'].items() if v is not None} }"
+          f" | BATES gap={bates_ref['gap']:.2f}", flush=True)
+    os.makedirs(OUT, exist_ok=True)
+    json.dump(out, open(os.path.join(OUT, f"measured_{name}_{arm}.json"), "w"), indent=1,
+              default=float)
+    return out
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--part", default="fwd", choices=["fwd", "inv"])
+    ap.add_argument("--part", default="fwd", choices=["fwd", "inv", "meas"])
+    ap.add_argument("--arm", default="cal", choices=["cal", "raw"])
     ap.add_argument("--test", default="G03")
     ap.add_argument("--k", type=float, default=None)
     ap.add_argument("--iters", type=int, default=60)
@@ -235,6 +366,8 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.part == "fwd":
         part_forward()
+    elif a.part == "meas":
+        inverse_measured(a.test, a.arm, a.iters, a.tol)
     else:
         fw = json.load(open(os.path.join(OUT, "forward.json")))[a.test]
         part_inverse(a.test, a.k or fw["k"], a.iters, a.tol, fw["cf_eff"])
