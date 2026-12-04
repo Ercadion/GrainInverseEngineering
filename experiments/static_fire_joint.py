@@ -175,9 +175,51 @@ def part_report():
               f"{b['mean_0d']['err']['abs_P']:5.1f} {b['mean_judge']['err']['abs_P']:5.1f} {ja}")
 
 
+def part_inverse(name, tol_x, iters=60):
+    """**예측 계수**(남긴 시험 제외 공통 보정)로 남긴 시험의 실측 곡선을 역설계.
+
+    시험 전 설계(V2·V3)와 같은 조건: 그 시험의 곡선으로 계수를 맞추지 않았다.
+    G03 는 TMS 3 개 공통 계수(다른 배치 외삽)."""
+    from static_fire_validation import D_THROAT, _best, _judge
+    from gre.library.match import match
+    from gre.library.refine import library_search
+    from gre.optimize.constraints import ManufacturingLimits, ThroatSpec
+    from gre.optimize.loss import LossWeights, Tolerances
+
+    tag = name if name in TMS else "all3"
+    fit = json.load(open(os.path.join(OUT, f"joint_{tag}.json")))["fit"]
+    m = q1d_motor(name, fit["k"], fit["t_ig"], fit["alpha"], fit["cf_eff"], fit["sigma_w"])
+    c = TESTS[name]
+    target = measured_target(name)
+    th = ThroatSpec.fixed(D_THROAT)
+    tol = Tolerances(shape=tol_x, impulse=tol_x, f_max=tol_x, p_shape=tol_x, p_max=tol_x)
+    t0 = time.time()
+    mres = match(target, m, c["L"], th, ManufacturingLimits(), tol, top_k=3)
+    top = [dict(label=x.label, r0=x.r0, qs_gap=x.worst_gap_pp) for x in mres["candidates"]]
+    res = library_search(m, target, ManufacturingLimits(), LossWeights(), tol, c["L"],
+                         throat=th, top_k=3, iters=iters, lib=mres["library"])
+    best = _best(res)
+    judged = _judge(m, best, target, c["L"], tol)
+    bates_ref = _judge(m, dict(r0=R_CORE, a=[0.0], b=[0.0], a_throat=AT), target, c["L"], tol)
+    amp = float(np.sqrt(np.sum(np.square(best["a"])) + np.sum(np.square(best["b"]))))
+    out = dict(test=name, coeffs_from=fit["train"], params={q: fit[q] for q in
+               ("k", "t_ig", "alpha", "sigma_w", "cf_eff")}, tol=tol_x, iters=iters,
+               match_top=top, best=best, r0=best["r0"], mode_rms_mm=amp, judged=judged,
+               bates_judged=bates_ref, iters_total=res["iters_total"], s=time.time() - t0)
+    print(name, f"tol={tol_x} top1={top[0]['label']} r0={best['r0']:.2f} |modes|={amp:.2f}"
+          f" gap={judged['gap']:.2f} err={ {q: round(v, 1) for q, v in judged['err'].items() if v is not None} }"
+          f" | BATES gap={bates_ref['gap']:.2f} iters={res['iters_total']} {time.time() - t0:.0f}s",
+          flush=True)
+    json.dump(out, open(os.path.join(OUT, f"joint_inverse_{name}_tol{round(tol_x * 100)}.json"), "w"),
+              indent=1, default=float)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--part", choices=["fit", "base", "report"], default="fit")
+    ap.add_argument("--part", choices=["fit", "base", "report", "inv"], default="fit")
     ap.add_argument("--hold", default="none")
+    ap.add_argument("--test", default="TMS-0531-1931")
+    ap.add_argument("--tol", type=float, default=0.10)
     a = ap.parse_args()
-    {"fit": lambda: part_fit(a.hold), "base": part_baselines, "report": part_report}[a.part]()
+    {"fit": lambda: part_fit(a.hold), "base": part_baselines, "report": part_report,
+     "inv": lambda: part_inverse(a.test, a.tol)}[a.part]()
