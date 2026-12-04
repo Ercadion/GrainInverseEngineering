@@ -266,3 +266,24 @@ def test_evaluate_uses_quasi_1d_web_trajectory():
         _, rep, _ = evaluate(m, dv, tgt, ManufacturingLimits(), LossWeights(),
                              tol=Tolerances())
     assert rep["rms_shape_pct"] < 1e-3 and rep["I_err_pct"] < 1e-3
+
+
+def test_throat_growth_lowers_late_pressure_and_keeps_zero_path():
+    """노즐목 증가 g>0: 뒤쪽 압력이 낮아지고 정점이 당겨진다. g=0 은 기존 경로와 같다."""
+    import torch
+    from gre.optimize.forward import DiffMotor
+    kw = dict(d_outer=40.0, n_grid=81, expansion_ratio=8.0, ignition_time=0.2)
+    lengths = [74.0] * 3
+    out = {}
+    for g in (0.0, 0.1):
+        m = DiffMotor(throat_growth=g, **kw)
+        with torch.no_grad():
+            t, p, f, _ = m.simulate(torch.tensor(7.75), torch.zeros(1), torch.zeros(1),
+                                    lengths, torch.tensor(86.4))
+        out[g] = (t.numpy(), p.numpy(), f.numpy())
+    (t0, p0, _), (t1, p1, _) = out[0.0], out[0.1]
+    late = 0.6 * t0[np.argmax(p0)] + 0.4 * t0[-1]
+    assert np.interp(late, t1, p1) < np.interp(late, t0, p0)
+    assert t1[np.argmax(p1)] <= t0[np.argmax(p0)] + 1e-9
+    assert DiffMotor(d_outer=40.0, throat_growth=0.05).quasi_1d
+    assert not DiffMotor(d_outer=40.0).quasi_1d       # 기본값은 0-차원 경로 그대로

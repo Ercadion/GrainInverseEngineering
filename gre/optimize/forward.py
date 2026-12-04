@@ -179,6 +179,10 @@ class DiffMotor:
     #: 쪽 잔여 연소처럼 '같은 장약이 서로 다른 시각에 소진'되는 효과 → 완만한 테일오프.
     web_sigma: float = 0.0
     web_cohorts: int = 5
+    #: **노즐목 면적 증가율** g — 연소 중 A_t(t) = A_t·(1 + g·min(t/T, 1)),
+    #: T = 점화 전파 + 준정상 연소시간 추정. 노즐목 침식(또는 초반 슬래그가 걷히는
+    #: 것)처럼 압력을 뒤로 갈수록 낮추는 효과. 추력도 같은 A_t(t) 를 쓴다.
+    throat_growth: float = 0.0
     #: 축방향 스테이션 길이 [mm] — 세그먼트마다 ceil(L/이 값) 개.
     station_mm: float = 20.0
     h_max: float = 5e-3                 # [s] 적분 스텝 상한
@@ -273,9 +277,9 @@ class DiffMotor:
     @property
     def quasi_1d(self) -> bool:
         return (self.ignition_time > 0.0 or self.erosive_alpha > 0.0
-                or self.web_sigma > 0.0)
+                or self.web_sigma > 0.0 or self.throat_growth != 0.0)
 
-    def _station_rhs(self, phis, w_tab, lengths, at, v_chamber):
+    def _station_rhs(self, phis, w_tab, lengths, at, v_chamber, t_growth=1.0):
         """준 1-차원 우변 — 상태 [t, w_1..w_U, ρ_gas].
 
         단위 u = (스테이션, 웹 무리). 스테이션은 헤드 → 노즐 순, 무리는 안쪽 첨자.
@@ -349,7 +353,9 @@ class DiffMotor:
             dw = r * gate
             v_free = torch.clamp(v_chamber - vol, min=1.0) * MM3_M3
             burn = (ab * r * 1e-3 * gate).sum()                        # m³/s
-            mdot_out = p_pa * at / self.c_star_actual
+            at_t = at * (1.0 + float(self.throat_growth)
+                         * torch.clamp(t / t_growth, 0.0, 1.0)) if self.throat_growth else at
+            mdot_out = p_pa * at_t / self.c_star_actual
             drho = (self.rho_p * burn - mdot_out - rho * burn) / v_free
             return torch.cat([torch.ones(1, dtype=self.dtype, device=self.device), dw,
                               drho.reshape(1)])
@@ -423,7 +429,8 @@ class DiffMotor:
                                 (mdot_gen - mdot_out - rho * dv_free) / v_free])
 
         if self.quasi_1d:
-            rhs, y, w_scale = self._station_rhs(phis, w_tab, lengths, at, v_chamber)
+            t_growth = max(t_burn + float(self.ignition_time), 1e-6)
+            rhs, y, w_scale = self._station_rhs(phis, w_tab, lengths, at, v_chamber, t_growth)
             i_rho = -1
         else:
             i_rho = 1
@@ -485,7 +492,11 @@ class DiffMotor:
             separated = (pe_pc * p_safe) < (float(self.separation_frac) * pa)
             cf = torch.where(separated, cf_sep, cf)
 
-        f = torch.clamp(cf * self.cf_eff * p * MPA_PA * at, min=0.0)
+        at_out = at
+        if self.quasi_1d and self.throat_growth:
+            at_out = at * (1.0 + float(self.throat_growth)
+                           * torch.clamp(t / t_growth, 0.0, 1.0))
+        f = torch.clamp(cf * self.cf_eff * p * MPA_PA * at_out, min=0.0)
 
         diag = {"h": h, "h_list": h_list, "h_min": float(np.min(h_list)),
                 "h_max_used": float(np.max(h_list)), "n_steps": n_steps,
