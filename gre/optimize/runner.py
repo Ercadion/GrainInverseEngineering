@@ -213,12 +213,17 @@ def evaluate(motor: DiffMotor, dv: DesignVars, target: Target,
     #    덫이었다.
     with torch.no_grad():
         w_cap = float(diag["w_tab"][-1])
-        r_of_t = motor.br.rate(p)
-        h_steps = torch.as_tensor(np.asarray(diag["h_list"], dtype=float),
-                                  dtype=p.dtype)[:r_of_t.shape[0] - 1]
-        w_traj = torch.cat([torch.zeros(1, dtype=p.dtype),
-                            torch.cumsum(r_of_t[:-1] * h_steps, 0)])
-        w_traj = torch.clamp(w_traj, max=w_cap)
+        if "w_traj" in diag:
+            # 준 1-차원(점화 전파·침식·웹 편차): 스테이션마다 점화·속도가 달라
+            # r(P(t)) 하나로 쌓으면 소진 시각이 틀린다 — 적분한 스테이션 웹 평균.
+            w_traj = torch.as_tensor(diag["w_traj"], dtype=p.dtype)
+        else:
+            r_of_t = motor.br.rate(p)
+            h_steps = torch.as_tensor(np.asarray(diag["h_list"], dtype=float),
+                                      dtype=p.dtype)[:r_of_t.shape[0] - 1]
+            w_traj = torch.cat([torch.zeros(1, dtype=p.dtype),
+                                torch.cumsum(r_of_t[:-1] * h_steps, 0)])
+            w_traj = torch.clamp(w_traj, max=w_cap)
 
     omega = shape_window(t, p, w_traj, w_cap, weights)
     l_curve, curve_terms, rep = curve_loss(t, f, p, omega, target, weights, tol)

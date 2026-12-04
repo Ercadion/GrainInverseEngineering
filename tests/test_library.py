@@ -235,3 +235,34 @@ def test_quasi_1d_is_differentiable():
     _, p, _, _ = m.simulate(r0, torch.zeros(1), torch.zeros(1), [60.0], torch.tensor(86.4))
     p.max().backward()
     assert r0.grad is not None and torch.isfinite(r0.grad) and r0.grad.abs() > 0
+
+
+def test_web_sigma_conserves_mass_and_softens_tailoff():
+    """웹 두께 편차: 초기 질량·∫P dt 보존, 테일오프(최대압 90 % → 10 %)가 길어진다."""
+    t0, p0, _, _ = _q1d_run()
+    t1, p1, _, d1 = _q1d_run(web_sigma=1.0)
+    assert abs(np.trapezoid(p1, t1) / np.trapezoid(p0, t0) - 1) < 0.01
+
+    def tail(t, p):
+        i = int(np.argmax(p))
+        after = slice(i, None)
+        hi = t[after][np.where(p[after] < 0.9 * p.max())[0][0]]
+        lo = t[after][np.where(p[after] < 0.1 * p.max())[0][0]]
+        return lo - hi
+    assert tail(t1, p1) > 1.5 * tail(t0, p0)
+    assert len(d1["w_traj"]) == len(t1)
+
+
+def test_evaluate_uses_quasi_1d_web_trajectory():
+    """준 1-차원 진단의 웹 궤적이 판정자(`evaluate`)의 모양 창에 쓰인다."""
+    from gre.optimize.loss import LossWeights
+    from gre.optimize.runner import DesignVars, evaluate
+    m = DiffMotor(d_outer=40.0, n_grid=61, n_w=100, rate_scale=0.7, ignition_time=0.3)
+    dv = DesignVars(r0=torch.tensor(7.75), a=torch.zeros(1), b=torch.zeros(1),
+                    a_throat=torch.tensor(86.4), lengths=[60.0])
+    with torch.no_grad():
+        t, p, f, _ = m.simulate(dv.r0, dv.a, dv.b, dv.lengths, dv.a_throat)
+        tgt = Target(t=t, f=f, p=p)
+        _, rep, _ = evaluate(m, dv, tgt, ManufacturingLimits(), LossWeights(),
+                             tol=Tolerances())
+    assert rep["rms_shape_pct"] < 1e-3 and rep["I_err_pct"] < 1e-3
