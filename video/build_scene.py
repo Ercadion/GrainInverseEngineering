@@ -231,8 +231,8 @@ def build():
         steel=mat("Steel", (0.55, 0.56, 0.58), metal=1.0, rough=0.35),
         graphite=mat("Graphite", (0.05, 0.05, 0.055), rough=0.55),
         liner=mat("PaperLiner", (0.42, 0.28, 0.16), rough=0.8),
-        grain=mat("KNSB_cast", (0.86, 0.70, 0.45), rough=0.45, sss=0.15),
-        burn=mat("KNSB_burning", (0.86, 0.70, 0.45), rough=0.45, emit=(1.0, 0.45, 0.08),
+        grain=mat("KNSB_cast", (0.93, 0.91, 0.87), rough=0.45, sss=0.15),
+        burn=mat("KNSB_burning", (0.93, 0.91, 0.87), rough=0.45, emit=(1.0, 0.45, 0.08),
                  estr=0.0),
         table=mat("Bench", (0.16, 0.17, 0.19), rough=0.7),
         pot=mat("StainlessPot", (0.75, 0.76, 0.78), metal=1.0, rough=0.22),
@@ -243,7 +243,7 @@ def build():
         sorb=mat("Sorbitol", (0.99, 0.99, 0.97), rough=0.8),
         melt=mat("Melt", (0.95, 0.95, 0.95), rough=0.6, sss=0.1),
         mandrel=mat("Mandrel", (0.92, 0.92, 0.9), rough=0.3),    # PTFE 맨드릴
-        cutface=mat("CutFace", (0.86, 0.70, 0.45), rough=0.45),
+        cutface=mat("CutFace", (0.93, 0.91, 0.87), rough=0.45),
     )
 
     # 플룸 (발광 + 투명, 가장자리 부드럽게)
@@ -555,14 +555,14 @@ def build():
     content.scale = (1, 1, 3.6)
     content.keyframe_insert("scale", frame=T["sorb1"] - 12)
 
-    # 6) 가열·용융·젓기: 분말(흰색) → 반투명 크림 → 호박색 슬러리, 부피 감소
+    # 6) 가열·용융·젓기: 분말(흰색) → 흰색 슬러리 (캐러멀화 없음), 부피 감소
     node_key(M["flame"], "Emission Strength", T["melt0"] - 10, 0.0)
     node_key(M["flame"], "Emission Strength", T["melt0"], 25.0)
     node_key(M["flame"], "Emission Strength", T["melt1"], 25.0)
     node_key(M["flame"], "Emission Strength", T["melt1"] + 10, 0.0)
     node_key(M["melt"], "Base Color", T["melt0"], (0.95, 0.95, 0.95, 1))
-    node_key(M["melt"], "Base Color", T["melt0"] + 60, (0.93, 0.86, 0.66, 1))
-    node_key(M["melt"], "Base Color", T["melt1"], (0.80, 0.55, 0.22, 1))
+    node_key(M["melt"], "Base Color", T["melt0"] + 60, (0.96, 0.95, 0.92, 1))
+    node_key(M["melt"], "Base Color", T["melt1"], (0.97, 0.96, 0.93, 1))  # 캐러멀화 없는 흰 슬러리
     node_key(M["melt"], "Roughness", T["melt0"], 0.8)
     node_key(M["melt"], "Roughness", T["melt1"], 0.25)
     move(content, T["melt0"] + 20, T["melt1"], scale=(1, 1, 3.0))
