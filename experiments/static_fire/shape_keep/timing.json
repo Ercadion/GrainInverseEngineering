@@ -1,0 +1,82 @@
+[
+ {
+  "case": "T1",
+  "tol": 0.1,
+  "match_s": 3.4905717372894287,
+  "total_s": 14.00320291519165,
+  "iters": 1,
+  "passed": true,
+  "stage": "O",
+  "label": "star2 k=5 r0=0.450R A=0.55r0 b=+0.3"
+ },
+ {
+  "case": "T1",
+  "tol": 0.03,
+  "match_s": 2.5810279846191406,
+  "total_s": 675.3329861164093,
+  "iters": 90,
+  "passed": false,
+  "stage": null,
+  "label": "star1 k=8 r0=0.500R A=0.35r0"
+ },
+ {
+  "case": "T2",
+  "tol": 0.1,
+  "match_s": 2.321352243423462,
+  "total_s": 8.300456047058105,
+  "iters": 1,
+  "passed": true,
+  "stage": "O",
+  "label": "star1 k=3 r0=0.300R A=0.45r0"
+ },
+ {
+  "case": "T2",
+  "tol": 0.03,
+  "match_s": 2.464301347732544,
+  "total_s": 8.54010534286499,
+  "iters": 1,
+  "passed": true,
+  "stage": "O",
+  "label": "star1 k=3 r0=0.300R A=0.45r0"
+ },
+ {
+  "case": "T3",
+  "tol": 0.1,
+  "match_s": 2.4882922172546387,
+  "total_s": 7.9781084060668945,
+  "iters": 1,
+  "passed": true,
+  "stage": "O",
+  "label": "star1 k=3 r0=0.600R A=0.25r0"
+ },
+ {
+  "case": "T3",
+  "tol": 0.03,
+  "match_s": 2.4140801429748535,
+  "total_s": 7.840203285217285,
+  "iters": 1,
+  "passed": true,
+  "stage": "O",
+  "label": "star1 k=3 r0=0.600R A=0.25r0"
+ },
+ {
+  "case": "T4",
+  "tol": 0.1,
+  "match_s": 2.3363125324249268,
+  "total_s": 8.39888596534729,
+  "iters": 1,
+  "passed": true,
+  "stage": "O",
+  "label": "star1 k=4 r0=0.400R A=0.15r0"
+ },
+ {
+  "case": "T4",
+  "tol": 0.03,
+  "match_s": 2.312758207321167,
+  "total_s": 8.54689621925354,
+  "iters": 1,
+  "passed": true,
+  "stage": "O",
+  "label": "star1 k=4 r0=0.400R A=0.15r0"
+ }
+]
