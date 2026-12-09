@@ -287,3 +287,41 @@ def test_throat_growth_lowers_late_pressure_and_keeps_zero_path():
     assert t1[np.argmax(p1)] <= t0[np.argmax(p0)] + 1e-9
     assert DiffMotor(d_outer=40.0, throat_growth=0.05).quasi_1d
     assert not DiffMotor(d_outer=40.0).quasi_1d       # 기본값은 0-차원 경로 그대로
+
+
+def test_shape_preserving_refine_keeps_the_matched_shape(roundtrip_target):
+    """기본 미세조절은 형상을 유지한다: 원형은 원형으로, 스타는 테두리 이동 → 로브 깊이만.
+    자유 형상(모든 모드)은 free_shape=True 일 때만 열린다."""
+    from gre.library.refine import library_search
+    m, tg, th = roundtrip_target
+    tol = Tolerances(shape=0.001, impulse=0.001, f_max=0.001,
+                     p_shape=0.001, p_max=0.001)           # 끝까지 못 들어가게
+    res = library_search(m, tg, tol=tol, lengths=(95.0,), throat=th, top_k=2,
+                         iters=6, verbose=False)
+    for r in res["family"]:
+        names = [s["stage"] for s in r["stages"]]
+        assert "B" not in names
+        assert names[0] == "O"
+        assert r["shape_note"] and "부족" in r["shape_note"]
+        if r["seed_family"] == "circle":
+            assert np.all(r["a"] == 0.0) and np.all(r["b"] == 0.0)
+            assert names == ["O"]
+    res_f = library_search(m, tg, tol=tol, lengths=(95.0,), throat=th, top_k=1,
+                           iters=6, free_shape=True, verbose=False)
+    assert res_f["family"][0]["stages"][-1]["stage"] == "B"
+    assert res_f["family"][0]["shape_note"] is None
+
+
+def test_offset_stage_moves_only_r0(roundtrip_target):
+    """단계 O 는 모드 계수를 정확히 그대로 두고 r₀ 만 움직인다 (테두리 이동)."""
+    from gre.library.refine import _design_vars
+    from gre.optimize.runner import optimize
+    m, tg, th = roundtrip_target
+    tol = Tolerances(shape=0.001, impulse=0.001, f_max=0.001,
+                     p_shape=0.001, p_max=0.001)
+    a0 = np.array([0.0, 0.0, 2.0, 0.0])
+    dv = _design_vars(9.0, a0, np.zeros(4), 78.0, [95.0], trainable=[])
+    dv, _ = optimize(m, dv, tg, iters=3, verbose=False, tol=tol, throat=th)
+    assert np.array_equal(dv.a.detach().numpy(), a0)
+    assert np.all(dv.b.detach().numpy() == 0.0)
+    assert float(dv.r0.detach()) != 9.0

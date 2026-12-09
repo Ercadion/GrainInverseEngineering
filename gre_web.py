@@ -492,7 +492,8 @@ def run_job(job: Job):
                 lengths=tuple(lengths), throat=throat,
                 top_k=int(spec.get("top_k", 3)),
                 iters=int(spec.get("iters", 90)),
-                staged=str(spec.get("staged", "1")) != "0")
+                staged=str(spec.get("staged", "1")) != "0",
+                free_shape=str(spec.get("free_shape", "0")) == "1")
             extra["family"] = res
             extra["library"] = _library_info(res)
             if not res["accepted"]:
@@ -675,6 +676,7 @@ def _library_info(res: dict) -> dict:
         "first_pass_iters": res.get("first_pass_iters"),
         "seeds": [{"seed": r["seed"], "label": r["seed_label"],
                    "stage_passed": r["stage_passed"],
+                   "shape_note": r.get("shape_note"),
                    "iters_used": r["iters_used"], "in_set": bool(r["in_set"]),
                    "worst_gap_pp": r["admissibility"]["worst_gap_pp"],
                    "stages": r["stages"]} for r in res["family"]],
@@ -1401,8 +1403,9 @@ const MODE_HELP = {
   mink:   'K=0(원형)부터 올려 가며 처음 허용 집합에 드는 모드 수를 찾습니다. ' +
           '간단한 형상으로 되면 복잡하게 갈 이유가 없다는 원칙입니다. 가장 깁니다.',
   lib:    '미리 계산한 형상 DB(원형·스타·2-모드 스타 1 226 개)에서 목표에 가장 가까운 ' +
-          '구조가 다른 후보를 고르고(약 2 초), 그 족의 계수만 풀어 맞춘 뒤 모자라면 ' +
-          '모드를 전부 열어 마저 맞춥니다. 반복 수는 씨앗 전체의 총예산입니다.'
+          '구조가 다른 후보를 고르고(약 2 초), 형상은 그대로 둔 채 테두리만 늘이거나 줄여 맞춥니다. ' +
+          '모자라면 로브 깊이까지 조절하고, 그래도 안 되면 울퉁불퉁한 형상 대신 ' +
+          '"이 형상으로는 몇 %p 부족"을 알려 줍니다 (자유 형상은 선택). 반복 수는 씨앗 전체의 총예산입니다.'
 };
 const MODE_PARAMS = {
   single: [['iters','반복 수',90]],
@@ -1410,7 +1413,8 @@ const MODE_PARAMS = {
   mink:   [['k_max','최대 K',4],['iters_per_k','K 당 반복 수',120],
            ['n_seeds','씨앗 수 (독립 씨앗일 때만)',3]],
   lib:    [['iters','총 반복 예산 (씨앗 전체)',90],['top_k','DB 후보 수 (씨앗)',3],
-           ['staged','족 파라미터 먼저 (1=예, 0=전체 모드로 바로)',1]]
+           ['staged','형상 유지 단계 먼저 (1=예, 0=전체 모드로 바로)',1],
+           ['free_shape','형상 유지로 못 맞추면 자유 형상까지 (1=예, 0=아니오)',0]]
 };
 const TGT_PARAMS = {
   known: [['k_r0','목표 형상 r0 [mm]','11'],
@@ -1691,7 +1695,7 @@ function render(d){
         const st = (r.stages||[]).map(x=>`${x.stage}: ${x.iters_used}/${x.cap}`).join(' → ');
         h += `<tr class="${r.in_set?'good':''}"><td>${r.seed+1}</td>`
            + `<td class="l">${esc(r.label)}</td><td class="l">${esc(st)}</td>`
-           + `<td>${r.stage_passed ? (r.stage_passed==='A'?'A (족 계수만)':'B (전체 모드)') : '—'}</td>`
+           + `<td>${r.stage_passed ? ({O:'O (테두리 이동)',A:'A (로브 깊이까지)',B:'B (자유 형상)'}[r.stage_passed]||r.stage_passed) : '—'}</td>`
            + `<td>${r.worst_gap_pp>0?f2(r.worst_gap_pp):'—'}</td></tr>`;
       }
       h += '</table>';
