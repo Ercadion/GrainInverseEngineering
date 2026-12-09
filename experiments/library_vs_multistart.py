@@ -175,6 +175,8 @@ def arm_library(motor, target, th, lengths, tol, budget, staged=True):
              "in_set": bool(r["in_set"]), "stage_passed": r["stage_passed"],
              "worst_gap_pp": r["admissibility"]["worst_gap_pp"],
              "complexity": r["complexity"], "stages": r["stages"],
+             "r0": r["r0"], "a": r["a"].tolist(), "b": r["b"].tolist(),
+             "shape_note": r.get("shape_note"),
              "violated": r["admissibility"]["violated_constraints"]}
             for r in res["family"]]
     return {"runs": runs, "iters_total": res["iters_total"],
