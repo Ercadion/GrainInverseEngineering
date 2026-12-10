@@ -34,13 +34,32 @@ RUNS = os.path.join(HERE, "library_runs")
 TESTS4 = ["G03", "TMS-0531-1931", "TMS-0531-1839", "TMS-0516-1947"]
 
 
-def part_synth(case, tol):
+def part_synth(case, tol, sub="shape_keep"):
     import library_vs_multistart as lv
-    lv.OUT = os.path.join(KEEP, "synth")
+    lv.OUT = os.path.join(SF, sub, "synth")
     lv.run_case(case, 90, tol, ["lib"], tag="keep")
 
 
-def part_fire(name):
+def _limit_mass(mass):
+    """실험 스크립트가 함수 안에서 `ManufacturingLimits()` 를 새로 만들므로 기본 장약
+    한계를 바꾼 하위 클래스를 모듈에 끼워 넣는다."""
+    if mass is None:
+        return
+    from dataclasses import dataclass
+    import gre.optimize.constraints as C
+    base = C.ManufacturingLimits
+
+    @dataclass
+    class _ML(base):
+        mass_max: float = float(mass)
+    C.ManufacturingLimits = _ML
+
+
+def part_fire(name, sub="shape_keep", mass=None):
+    """sub: 결과 폴더 (static_fire/<sub>). mass: 장약 질량 한계 [g] (None = 기본 400)."""
+    global KEEP
+    KEEP = os.path.join(SF, sub)
+    _limit_mass(mass)
     torch.set_num_threads(1)
     os.makedirs(KEEP, exist_ok=True)
     for f in [f"q1d_fit_{name}.json"] + glob.glob(os.path.join(SF, "joint_*.json")):
@@ -139,12 +158,46 @@ def part_report():
     print(txt)
 
 
+VARIANTS = [("shape_keep", "형상 유지 (동점 처리 없음, 400 g)"),
+            ("tie_m400", "+ 단순 형상 우선 (400 g)"),
+            ("tie_m450", "+ 단순 형상 우선 (450 g)")]
+
+
+def part_compare():
+    """실측 역설계 — 동점 처리·장약 한계 변형 비교. 실제 = 원형 r₀ 7.75 mm."""
+    L = ["## 실측 4 회 역설계 — 단순 형상 우선 · 장약 한계\n",
+         "칸: 매칭 1 등 계열 · r₀ [mm] · 모드 크기 [mm] · 최대 사양 오차\n",
+         "| 시험 | 조건 | " + " | ".join(v[1] for v in VARIANTS) + " |",
+         "|---|---|" + "---|" * len(VARIANTS)]
+    for name in TESTS4:
+        for cond, f in (("판정 보정 5 %", f"q1d_inverse_{name}_tol5_judge.json"),
+                        ("예측 계수 10 %", f"joint_inverse_{name}_tol10.json"),
+                        ("예측 계수 15 %", f"joint_inverse_{name}_tol15.json")):
+            cells = []
+            for sub, _ in VARIANTS:
+                pth = os.path.join(SF, sub, f)
+                if not os.path.exists(pth):
+                    cells.append("—")
+                    continue
+                d = json.load(open(pth))
+                ge = max(v for v in d["judged"]["err"].values() if v is not None)
+                fam = d["match_top"][0]["label"].split(" r0")[0]
+                cells.append(f"{fam} · {d['r0']:.2f} · {d['mode_rms_mm']:.2f} · {ge:.1f} %")
+            L.append(f"| {name} | {cond} | " + " | ".join(cells) + " |")
+    txt = "\n".join(L)
+    open(os.path.join(SF, "tie_compare.md"), "w").write(txt)
+    print(txt)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("--part", choices=["synth", "fire", "time", "report"], required=True)
+    ap.add_argument("--part", choices=["synth", "fire", "time", "report", "compare"], required=True)
     ap.add_argument("--case", default="T1")
     ap.add_argument("--tol", type=float, default=0.03)
     ap.add_argument("--test", default="G03")
+    ap.add_argument("--sub", default="shape_keep")
+    ap.add_argument("--mass", type=float, default=None)
     a = ap.parse_args()
-    {"synth": lambda: part_synth(a.case, a.tol), "fire": lambda: part_fire(a.test),
-     "time": part_time, "report": part_report}[a.part]()
+    {"synth": lambda: part_synth(a.case, a.tol, a.sub),
+     "fire": lambda: part_fire(a.test, a.sub, a.mass),
+     "time": part_time, "report": part_report, "compare": part_compare}[a.part]()

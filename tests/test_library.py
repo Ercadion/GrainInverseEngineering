@@ -325,3 +325,20 @@ def test_offset_stage_moves_only_r0(roundtrip_target):
     assert np.array_equal(dv.a.detach().numpy(), a0)
     assert np.all(dv.b.detach().numpy() == 0.0)
     assert float(dv.r0.detach()) != 9.0
+
+
+def test_simple_first_prefers_circle_within_tie_band():
+    """사양 거리가 1 등과 tie_pp 안이면 원형이 얕은 스타보다 앞선다; 밖이면 그대로."""
+    from gre.library.match import _simple_first, load_library
+    lib = load_library()
+    circ = int(np.flatnonzero(lib.family == "circle")[0])
+    star = int(np.flatnonzero(lib.family == "star2")[0])
+    n = len(lib)
+    sc = {"worst_gap_pp": np.zeros(n), "ss": np.ones(n), "man_ok": np.ones(n, bool)}
+    sc["ss"][star] = 0.5                      # 스타가 제곱합으로는 앞선다
+    assert _simple_first([star, circ], sc, lib, 1.0)[0] == circ
+    sc["worst_gap_pp"][circ] = 2.0            # 원형이 2 %p 더 멀면 동점이 아니다
+    assert _simple_first([star, circ], sc, lib, 1.0)[0] == star
+    sc["man_ok"][circ] = False
+    sc["worst_gap_pp"][circ] = 0.0            # 제작 불가 원형은 앞에 서지 않는다
+    assert _simple_first([star, circ], sc, lib, 1.0)[0] == star

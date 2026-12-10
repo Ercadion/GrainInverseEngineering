@@ -433,7 +433,8 @@ class Candidate:
 def match(target, motor, lengths, throat, limits=None, tol=None,
           lib: Library = None, top_k: int = 3, diverse: bool = True,
           families=None, n_throat: int = 7, thin_check: bool = True,
-          max_thin_checks: int = 40) -> dict:
+          max_thin_checks: int = 40, prefer_simple: bool = True,
+          tie_pp: float = 1.0) -> dict:
     """DB 에서 목표에 가장 가까운 후보 `top_k` 개.
 
     **다양성** (`diverse=True`): 같은 (족, 모드 k) 묶음에서는 하나만 뽑는다.
@@ -443,6 +444,11 @@ def match(target, motor, lengths, throat, limits=None, tol=None,
 
     제작 불가 후보는 제작 가능한 후보가 `top_k` 개 모자랄 때만 채운다
     (미세조절이 고칠 수도 있으므로 버리지는 않되 뒤로 보낸다).
+    
+    **단순 형상 우선** (`prefer_simple=True`): 제작 가능한 후보 가운데 사양 거리가
+    1 등과 `tie_pp` %p 안인 후보들은 단순한 순서(원형 → 로브 수가 적은 순 →
+    로브가 얕은 순)로 앞에 세운다. 원형과 얕은 스타는 시험 간 편차 안에서
+    곡선으로 구분되지 않는다 — 구분되지 않으면 만들기 쉬운 쪽을 낸다.
     """
     lib = lib or load_library()
     if families is not None:
@@ -498,6 +504,8 @@ def match(target, motor, lengths, throat, limits=None, tol=None,
                                     not sc["man_ok"][i], float(sc["ss"][i])))
     seen = set(checked)
     ranked = checked + [i for i in order if i not in seen]
+    if prefer_simple:
+        ranked = _simple_first(ranked, sc, lib, tie_pp)
 
     picked, groups = [], set()
     for i in ranked:
@@ -534,6 +542,28 @@ def match(target, motor, lengths, throat, limits=None, tol=None,
             "best_gap_any_pp": best_any,
             # 사전 경고 — 가장 가까운 DB 형상도 사양에서 멀면 미세조절이 할 일이 크다
             "far": far, "far_reason": far_reason}
+
+
+def complexity_key(lib: Library, i: int) -> tuple:
+    """형상의 단순한 정도 — (로브 있음, 로브 수, 상대 진폭). 작을수록 단순."""
+    amp = float(np.sqrt(np.sum(lib.a_hat[i] ** 2 + lib.b_hat[i] ** 2)))
+    if amp == 0.0:
+        return (0, 0, 0.0)
+    return (1, int(lib.k[i]), amp / max(float(lib.r0_hat[i]), 1e-9))
+
+
+def _simple_first(ranked, sc, lib, tie_pp):
+    """제작 가능한 후보 중 1 등과 사양 거리 `tie_pp` %p 안인 것들을 단순한 순으로
+    맨 앞에 둔다. 나머지 순서는 그대로."""
+    ok = [i for i in ranked if sc["man_ok"][i]]
+    if not ok:
+        return ranked
+    best = float(sc["worst_gap_pp"][ok[0]])
+    band = [i for i in ok if float(sc["worst_gap_pp"][i]) <= best + tie_pp]
+    band.sort(key=lambda i: (complexity_key(lib, i), float(sc["worst_gap_pp"][i]),
+                             float(sc["ss"][i])))
+    inband = set(band)
+    return band + [i for i in ranked if i not in inband]
 
 
 def thin_penalty(motor, r0, a, b, limits, lengths) -> float:
