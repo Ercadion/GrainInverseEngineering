@@ -203,13 +203,26 @@ def build_motor(spec: dict):
     kw = dict(spec.get("motor") or {})
     kw["d_outer"] = float(spec["d_outer"])
     kw["n_grid"] = int(spec.get("n_grid", 121))
-    for k in ("density", "c_star", "c_star_eff", "cf_eff", "gamma",
-              "p_ambient", "chamber_margin", "separation_frac", "h_max"):
-        if k in kw:
-            kw[k] = float(kw[k])
-    for k in ("n_w",):
-        if k in kw:
-            kw[k] = int(kw[k])
+    # 폼 값은 문자열로 온다 — DiffMotor 필드 타입에 맞춰 변환한다. 이름을 나열하면
+    # 새 필드(rate_scale · ignition_time · web_sigma …)가 문자열로 새어 들어간다.
+    import dataclasses
+    ftype = {f.name: f.type for f in dataclasses.fields(DiffMotor)}
+    for k, v in list(kw.items()):
+        t = str(ftype.get(k, ""))
+        if not isinstance(v, str):
+            continue
+        if v.strip().lower() in ("null", "none", ""):
+            if "Optional" in t or "None" in t:      # 비워 둔 선택 항목
+                kw[k] = None
+            else:
+                kw.pop(k)                           # 기본값을 쓴다
+            continue
+        if "float" in t:
+            kw[k] = float(v)
+        elif "int" in t:
+            kw[k] = int(float(v))
+        elif "bool" in t:
+            kw[k] = v.strip().lower() in ("1", "true", "yes", "예")
     if "ends_burn" in kw:
         kw["ends_burn"] = bool(kw["ends_burn"])
     kw.pop("n_samples", None)
@@ -493,7 +506,8 @@ def run_job(job: Job):
                 top_k=int(spec.get("top_k", 3)),
                 iters=int(spec.get("iters", 90)),
                 staged=str(spec.get("staged", "1")) != "0",
-                free_shape=str(spec.get("free_shape", "0")) == "1")
+                free_shape=str(spec.get("free_shape", "0")) == "1",
+                stop_on_first=str(spec.get("stop_on_first", "1")) == "1")
             extra["family"] = res
             extra["library"] = _library_info(res)
             if not res["accepted"]:
@@ -796,7 +810,8 @@ def _pick_font():
     from matplotlib import font_manager
     have = {f.name for f in font_manager.fontManager.ttflist}
     for c in ("Malgun Gothic", "AppleGothic", "NanumGothic",
-              "Noto Sans CJK KR", "Noto Sans KR", "NanumBarunGothic"):
+              "Noto Sans CJK KR", "Noto Sans KR", "NanumBarunGothic",
+              "WenQuanYi Zen Hei"):
         if c in have:
             return c
     return None
@@ -1414,7 +1429,8 @@ const MODE_PARAMS = {
            ['n_seeds','씨앗 수 (독립 씨앗일 때만)',3]],
   lib:    [['iters','총 반복 예산 (씨앗 전체)',90],['top_k','DB 후보 수 (씨앗)',3],
            ['staged','형상 유지 단계 먼저 (1=예, 0=전체 모드로 바로)',1],
-           ['free_shape','형상 유지로 못 맞추면 자유 형상까지 (1=예, 0=아니오)',0]]
+           ['free_shape','형상 유지로 못 맞추면 자유 형상까지 (1=예, 0=아니오)',0],
+           ['stop_on_first','첫 합격에서 멈춤 (1=빠른 답, 0=후보 전부 비교)',1]]
 };
 const TGT_PARAMS = {
   known: [['k_r0','목표 형상 r0 [mm]','11'],
