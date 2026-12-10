@@ -522,7 +522,7 @@ def build():
 
     # ── 애니메이션 ───────────────────────────────────────────────────────
     # 1) 연소: 플룸·코어 발광 깜빡임
-    for f in range(T["fire0"], T["burnout"] + 20, 3):
+    for f in range(T["fire0"], T["burnout"] + 13, 3):
         nz_o.inputs["W"].default_value = f * 0.09
         nz_o.inputs["W"].keyframe_insert("default_value", frame=f)
         nz_i.inputs["W"].default_value = f * 0.13
