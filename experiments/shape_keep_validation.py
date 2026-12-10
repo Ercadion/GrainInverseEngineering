@@ -158,9 +158,8 @@ def part_report():
     print(txt)
 
 
-VARIANTS = [("shape_keep", "형상 유지 (동점 처리 없음, 400 g)"),
-            ("tie_m400", "+ 단순 형상 우선 (400 g)"),
-            ("tie_m450", "+ 단순 형상 우선 (450 g)")]
+VARIANTS = [("shape_keep", "형상 유지 (동점 처리 없음)"),
+            ("tie_m400", "+ 단순 형상 우선")]       # 장약 한계는 둘 다 400 g (TMS 케이스 최대)
 
 
 def part_compare():
