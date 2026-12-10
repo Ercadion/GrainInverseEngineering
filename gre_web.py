@@ -1098,7 +1098,7 @@ def selftest() -> bool:
         chk("결과가 있다", False)
 
     print("짧은 실제 실행 — DB 매칭 → 미세조절 (총예산 6)")
-    spec_l = dict(spec, mode="lib", iters=6, top_k=2, staged=1)
+    spec_l = dict(spec, mode="lib", iters=6, top_k=2, staged=1, stop_on_first=0)  # 후보 전부
     job_l = Job("stl", spec_l)
     t0 = time.perf_counter()
     run_job(job_l)
