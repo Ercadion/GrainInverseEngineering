@@ -39,7 +39,13 @@ CAST_X = 200.0        # 주조 장면은 모터에서 멀리 떨어진 곳 (+X 2
 R_G, R_C, L_G, GAP = 2.0, 0.775, 7.4, 0.4
 SEG_X = [-(L_G + GAP), 0.0, (L_G + GAP)]
 R_LIN, R_CI, R_CO = 2.1, 2.1, 2.35
-X_CASE0, X_CASE1 = -12.3, 12.3
+# 모터 형상 (발표자 제공 단면도 기준): 두꺼운 전방 벌크헤드(중앙 압력 포트) · 그레인 앞뒤와
+# 사이의 스페이서 링 · 반경 방향 볼트 · 케이스 끝에 끼운 수렴-확산 노즐
+X_SP0, X_SP1 = -11.9, 11.9            # 양 끝 스페이서 링 바깥면
+X_BH0 = -13.8                         # 전방 벌크헤드 앞면 (두께 1.9 cm)
+X_CASE0, X_CASE1 = -14.3, 13.0
+X_NZ_FL, X_THROAT0, X_THROAT1, X_EXIT = 13.6, 13.7, 13.9, 21.0
+R_PORT = 0.2
 R_THROAT, R_EXIT = 1.049 / 2, 2.97 / 2
 
 
@@ -228,9 +234,10 @@ def build():
     # ── 재질 ─────────────────────────────────────────────────────────────
     M = dict(
         alu=mat("Aluminium", (0.80, 0.81, 0.83), metal=1.0, rough=0.28),
-        steel=mat("Steel", (0.55, 0.56, 0.58), metal=1.0, rough=0.35),
+        steel=mat("Steel", (0.50, 0.51, 0.53), metal=1.0, rough=0.4),
         graphite=mat("Graphite", (0.05, 0.05, 0.055), rough=0.55),
-        liner=mat("PaperLiner", (0.42, 0.28, 0.16), rough=0.8),
+        liner=mat("PaperLiner", (0.62, 0.45, 0.27), rough=0.8),
+        spacer=mat("SpacerRing", (0.50, 0.26, 0.17), metal=0.3, rough=0.45),
         grain=mat("KNSB_cast", (0.93, 0.91, 0.87), rough=0.45, sss=0.15),
         burn=mat("KNSB_burning", (0.93, 0.91, 0.87), rough=0.45, emit=(1.0, 0.45, 0.08),
                  estr=0.0),
@@ -297,33 +304,70 @@ def build():
     # ── 모터 ─────────────────────────────────────────────────────────────
     case = lathe("Case", [(X_CASE0, R_CI), (X_CASE1, R_CI), (X_CASE1, R_CO), (X_CASE0, R_CO)])
     assign(case, M["alu"])
-    liner = lathe("Liner", [(-11.5, 2.0), (11.5, 2.0), (11.5, R_LIN), (-11.5, R_LIN)])
+    liner = lathe("Liner", [(X_SP0, 2.0), (X_SP1, 2.0), (X_SP1, R_LIN), (X_SP0, R_LIN)])
     assign(liner, M["liner"])
-    grains = []
+    grains, rings = [], []
     for i, x0 in enumerate(SEG_X):
         g = lathe(f"Grain{i + 1}", [(-L_G / 2, R_C), (L_G / 2, R_C), (L_G / 2, R_G),
                                      (-L_G / 2, R_G)], mats=[1, 1, 0, 1])
         assign(g, M["grain"], M["burn"])
         g.location.x = x0
         grains.append(g)
-    closure = lathe("FwdClosure", [(-12.8, 0), (-12.8, R_CO), (-12.3, R_CO), (-12.3, R_CI),
-                                   (-11.5, R_CI), (-11.5, 0)])
+        # 그레인 뒤(노즐 쪽) 스페이서 링 — 그레인에 붙어 함께 움직인다
+        rg = lathe(f"Spacer{i + 1}", [(L_G / 2, R_C + 0.05), (L_G / 2 + GAP, R_C + 0.05),
+                                      (L_G / 2 + GAP, R_G), (L_G / 2, R_G)], seg=64)
+        assign(rg, M["spacer"])
+        rg.parent = g
+        rings.append(rg)
+    # 전방 벌크헤드 (중앙 압력 포트) + 맨 앞 스페이서 링
+    closure = lathe("FwdClosure", [(X_BH0, R_PORT), (X_BH0, R_CI), (X_SP0, R_CI),
+                                   (X_SP0, R_PORT)])
     assign(closure, M["alu"])
-    nozzle = lathe("Nozzle", [(11.5, 1.6), (11.5, R_CI), (12.3, R_CI), (12.3, R_CO),
-                              (12.8, R_CO), (17.1, 1.7), (17.1, R_EXIT), (12.6, R_THROAT)])
-    assign(nozzle, M["graphite"])
-    motor_parts = [case, liner, *grains, closure, nozzle]
+    ring0 = lathe("Spacer0", [(X_SP0, R_C + 0.05), (X_SP0 + GAP, R_C + 0.05),
+                              (X_SP0 + GAP, R_G), (X_SP0, R_G)], seg=64)
+    assign(ring0, M["spacer"])
+    ring0.parent = closure
+    # 노즐: 케이스 안 수렴부 → 노즐목 → 케이스 밖 확산 원뿔 (케이스 끝에 플랜지)
+    nozzle = lathe("Nozzle", [(X_SP1, 1.9), (X_SP1, R_CI), (X_CASE1, R_CI), (X_CASE1, R_CO),
+                              (X_NZ_FL, R_CO), (X_NZ_FL, 1.1), (X_EXIT, R_EXIT + 0.15),
+                              (X_EXIT, R_EXIT), (X_THROAT1, R_THROAT),
+                              (X_THROAT0, R_THROAT)])
+    assign(nozzle, M["steel"])
+    # 반경 방향 볼트 (케이스를 관통해 벌크헤드·노즐에 체결) — 각 끝 6 개
+    def bolts(name, xb, parent):
+        obs = []
+        for k in range(6):
+            th = math.pi / 6 + k * math.pi / 3
+            d = Vector((0, math.cos(th), math.sin(th)))
+            sh = cyl(f"{name}Shank{k}", 0.22, 0.9, loc=Vector((xb, 0, 0)) + d * 2.55)
+            sh.rotation_euler = d.to_track_quat("Z", "X").to_euler()
+            hd = cyl(f"{name}Head{k}", 0.48, 0.32, seg=6, loc=Vector((xb, 0, 0)) + d * 3.06)
+            hd.rotation_euler = sh.rotation_euler
+            for o in (sh, hd):
+                assign(o, M["steel"])
+                o.parent = parent
+                obs.append(o)
+        return obs
+    bolt_obs = bolts("FwdBolt", (X_CASE0 + X_SP0) / 2 - 0.3, closure) + \
+        bolts("AftBolt", (X_SP1 + X_CASE1) / 2, nozzle)
+    motor_parts = [case, liner, *grains, *rings, closure, ring0, nozzle, *bolt_obs]
 
-    plume_o = lathe("PlumeOuter", [(17.1, 0), (17.1, 1.45), (24, 2.6), (36, 4.2), (52, 5.4),
-                                   (52, 0)], seg=48)
+    DX = X_EXIT - 17.1
+    plume_o = lathe("PlumeOuter", [(17.1 + DX, 0), (17.1 + DX, 1.45), (24 + DX, 2.6),
+                                   (36 + DX, 4.2), (52 + DX, 5.4), (52 + DX, 0)], seg=48)
     assign(plume_o, pm_outer)
-    plume_i = lathe("PlumeInner", [(17.1, 0), (17.1, 1.3), (21, 1.2), (28, 0.6), (30, 0)],
-                    seg=48)
+    plume_i = lathe("PlumeInner", [(17.1 + DX, 0), (17.1 + DX, 1.3), (21 + DX, 1.2),
+                                   (28 + DX, 0.6), (30 + DX, 0)], seg=48)
     assign(plume_i, pm_inner)
     for ob in (plume_o, plume_i):
         ob.visible_shadow = False
+        # 소화 뒤에는 렌더에서 아예 뺀다 (투명 원판이 남아 보이지 않게)
+        ob.hide_render = False
+        ob.keyframe_insert("hide_render", frame=T["burnout"] + 16)
+        ob.hide_render = True
+        ob.keyframe_insert("hide_render", frame=T["burnout"] + 17)
     # 노즐 출구 불빛
-    bpy.ops.object.light_add(type="POINT", location=(19.5, 0, 0))
+    bpy.ops.object.light_add(type="POINT", location=(X_EXIT + 2.4, 0, 0))
     fire_light = bpy.context.active_object
     fire_light.name = "FireLight"
     fire_light.data.color = (1.0, 0.55, 0.2)
@@ -362,7 +406,7 @@ def build():
     handle = cyl("PotHandle", 0.45, 11, loc=(0, 0, 0), rot=(0, math.pi / 2, 0))
     assign(handle, M["pot"])
     handle.parent = pot
-    handle.location = (6.5, -11.0, 0)      # 냄비 국부좌표: x=높이, y=반경 방향
+    handle.location = (6.5, 11.0, 0)       # 냄비 국부좌표: x=높이, y=반경 방향 (카메라 반대쪽)
     handle.rotation_euler = (math.pi / 2, 0, 0)
     # 냄비 안 내용물 (분말 → 녹은 슬러리)
     content = cyl("PotContent", 5.65, 1.0, loc=(cx, 0, 2.5))
@@ -424,7 +468,7 @@ def build():
     cast.rotation_euler = (0, -math.pi / 2, 0)
     cast.location = (mx, my, 0.5)
     cast.scale = (0.001, 1, 1)                 # 국부 X = 높이 방향
-    stream_melt = cyl("StreamMelt", 0.42, 1.0, loc=(mx - 1.4, my, 9.0))
+    stream_melt = cyl("StreamMelt", 0.5, 1.0, loc=(mx - 1.45, my, 15.0))
     set_origin_top(stream_melt)
     assign(stream_melt, M["melt"])
     stream_melt.scale = (1, 1, 0.001)
@@ -508,7 +552,7 @@ def build():
 
     # 3) 분해
     E0, E1 = T["explode0"], T["explode1"]
-    move(closure, E0, E1, loc=(-9, 0, 0))
+    move(closure, E0, E1, loc=(-11, 0, 0))
     move(nozzle, E0, E1, loc=(12, 0, 0))
     move(case, E0, E1 - 20, loc=(0, 0, 12))
     move(case, E1 - 20, E1, loc=(0, 0, 40))
@@ -524,6 +568,7 @@ def build():
     move(nozzle, I0, I0 + 30, loc=(80, 0, 0))
     move(cutter, I0 + 5, I0 + 25, loc=(5, -15, 120))
     move(grains[1], I0 + 10, I1, rot=(0, 0, math.radians(-38)))
+    move(rings[1], I0, I0 + 12, scale=(0.001, 0.001, 0.001))   # 그레인만 남긴다
 
     # 5) 주조: 질산칼륨 → 솔비톨 계량 투입
     def pour_beaker(b, fill, f0, f1, side):
@@ -579,10 +624,10 @@ def build():
 
     # 7) 몰드에 붓기: 냄비를 들어 몰드 위에서 기울임, 줄기, 몰드 안 높이 상승
     P0, P1 = T["pour0"], T["pour1"]
-    move(pot, P0, P0 + 20, loc=(mx - 7.2, my, 17.0))
+    move(pot, P0, P0 + 20, loc=(mx - 7.6, my, 23.0))    # 아래쪽 입구 ≈ (mx−1.45, 15)
     move(pot, P0 + 20, P0 + 35, rot=(0, -math.pi / 2 + math.radians(105), 0))
     stream_melt.keyframe_insert("scale", frame=P0 + 32)
-    stream_melt.scale = (1, 1, 8.5)
+    stream_melt.scale = (1, 1, 14.4)
     stream_melt.keyframe_insert("scale", frame=P0 + 38)
     stream_melt.keyframe_insert("scale", frame=P1 - 18)
     stream_melt.scale = (1, 1, 0.001)
@@ -621,6 +666,10 @@ def build():
     place(nozzle, A0, (0, 0, 0))
     place(closure, A0, (-22, 0, 0))
     place(cutter, A0, (5, -15, 15))
+    rings[1].keyframe_insert("scale", frame=A0 - 1)
+    rings[1].scale = (1, 1, 1)
+    rings[1].keyframe_insert("scale", frame=A0)
+    set_interp_all(rings[1], A0 - 1, "CONSTANT")
     starts = (-40, -55, -70)
     order = (2, 1, 0)                     # 뒤쪽(노즐 쪽) 그레인부터
     for k, gi in enumerate(order):
@@ -633,11 +682,11 @@ def build():
     move(cutter, A1 - 8, A1 + 8, loc=(5, -15, 120))
 
     # 카메라 샷
-    shot(1, (12, -48, 12), (6, 0, 0), lens=40)
+    shot(1, (14, -50, 12), (8, 0, 0), lens=40)
     shot(T["cut0"] - 10, (8, -46, 14), (4, 0, 0), lens=42)
     shot(T["cut1"] + 10, (0, -44, 17), (2, 0, 0), lens=40)
     shot(T["burnout"], (-2, -44, 17), (1, 0, 0), lens=40)
-    shot(T["explode1"], (0, -62, 20), (0, 0, 2), lens=45)
+    shot(T["explode1"], (2, -68, 20), (2, 0, 2), lens=45)
     shot(T["iso0"] + 25, (6, -38, 14), (0, 0, 0), lens=50)
     shot(T["iso1"], (14, -26, 10), (0, 0, 0), lens=50)
     # 주조 장면 (하드 컷)
@@ -645,22 +694,23 @@ def build():
     shot(T["sorb1"], (cx - 3, -46, 30), (cx - 2, 0, 4), lens=40)
     shot(T["melt0"] + 10, (cx + 2, -30, 30), (cx, 0, 5), lens=40)
     shot(T["melt1"], (cx + 4, -28, 26), (cx, 0, 5), lens=40)
-    shot(T["pour0"] + 15, (mx + 12, -40, 13), (mx - 3, 0, 8), lens=36)
-    shot(T["pour1"], (mx + 14, -36, 11), (mx - 2, 0, 7), lens=38)
+    shot(T["pour0"] + 15, (mx + 14, -46, 16), (mx - 3, 0, 11), lens=36)
+    shot(T["pour1"], (mx + 15, -42, 14), (mx - 2, 0, 10), lens=38)
     shot(T["demold0"], (mx + 3, -34, 18), (mx, 0, 5), lens=45)
     shot(T["demold1"], (mx + 6, -28, 14), (mx, 0, 4), lens=45)
     # 조립 (하드 컷)
     shot(T["asm0"], (-16, -50, 18), (-14, 0, 0), lens=40, cut=True)
     shot(T["asm1"] - 20, (-2, -44, 16), (0, 0, 0), lens=45)
     shot(T["asm1"], (4, -44, 14), (2, 0, 0), lens=48)
-    shot(T["end"], (26, -52, 8), (21, 0, 0), lens=45)
+    shot(T["end"], (30, -56, 8), (25, 0, 0), lens=45)
 
     # 라벨 앵커 (합성용 2D 투영)
     anchors = {
         "case": (case, (-2, 0, R_CO)), "grain": (grains[1], (0, -R_G * 0.6, R_G * 0.7)),
-        "core": (grains[1], (0, 0, 0)), "nozzle": (nozzle, (15, 0, -1.8)),
-        "closure": (closure, (-12.5, 0, -2.2)), "liner": (liner, (-6, -0.3, -R_LIN)),
-        "throat": (nozzle, (12.6, 0, 0)),
+        "core": (grains[1], (0, 0, 0)), "nozzle": (nozzle, (17.5, 0, -1.4)),
+        "closure": (closure, (-13.0, 0, -2.0)),
+        "spacer": (rings[0], (L_G / 2 + 0.2, 0, 1.5)), "port": (closure, (-13.8, 0, 0)), "liner": (liner, (-6, -0.3, -R_LIN)),
+        "throat": (nozzle, (13.8, 0, 0)),
         "g_outer": (grains[1], (0, 0, R_G)), "g_inner": (grains[1], (L_G / 2, 0, R_C)),
         "g_end0": (grains[1], (-L_G / 2, 0, -R_G)), "g_end1": (grains[1], (L_G / 2, 0, -R_G)),
         "pot": (pot, (8, 0, 0)), "mold": (halves[0], (4, 0, 2.6)),
